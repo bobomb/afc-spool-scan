@@ -1064,3 +1064,23 @@ Append dated notes here (verified API details, gotchas, measurements).
   printer runs in developer mode), and a Bambuddy issue and PR propose it
   upstream. Bambuddy's weight sync is on but left Spoolman's 966 g
   unchanged.
+- 2026-11-29 (Bambuddy dev + PR): after the printer's AMS dropped out and
+  came back at 23:19, the H3C refused `set_filament_weight` from Bambuddy
+  and the station for about 5 min (`mqtt message verify failed`, HMS
+  0500050000010007, shown on the station as the H3C's error) and then took
+  them again; the station's retry set the weights. All slots then matched
+  Spoolman except 3H-6: #103, Bambu's RFID Support for PLA (500 g spool),
+  455 g sent as "455 of 500 g" and accepted, but the H3C reports 45 %, so it
+  keeps 1000 g as the total of that RFID spool. Spoolman (455 g) was not
+  changed.
+- 2026-11-29: spoolpi's Bambuddy moved from 1.3.1 + PR #3586 (b0c0039) to
+  `dev` 7feb5fe (1.3.3b1) + PR #3586 f691017: the image
+  `bambuddy:1.3.3b1-pr3586-f691017` is `maziggy/bambuddy:daily` (pinned by
+  digest; its backend and `requirements.lock` checked identical to
+  7feb5fe) with the PR's 10 backend files on top, built from
+  `~/bambuddy/dev-pr3586`. Slot assignments and every Spoolman weight were
+  unchanged after the switch. Rollback: stop Bambuddy, restore
+  `~/bambuddy/backups/bambuddy_data-1.3.1-pr3586-b0c0039-20261129-233613.tgz`
+  into the `bambuddy_bambuddy_data` volume (1.3.1 may not read a database
+  the dev build has updated), set `image: bambuddy:1.3.1-pr3586-b0c0039` in
+  `docker-compose.yml` and `docker compose up -d`.

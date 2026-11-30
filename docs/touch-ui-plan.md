@@ -29,7 +29,7 @@ hosts the USB QR scanner, DYMO scale and Spoolman) to:
 | Spoolman | Docker, `http://127.0.0.1:7912/api/v1` |
 | Printer: Kilo | Moonraker `192.0.2.11:7125`, AFC Box Turtle `Turtle_1`, lanes 1–4 |
 | Printer: Yankee | Moonraker `192.0.2.12:7125`, AFC Box Turtle `Turtle_1`, lanes 1–4 |
-| Printer: Hotel (added 2026-11-15) | Bambu Lab H3C with an AMS 3H (nine slots), managed by Bambuddy 1.3.1 (Docker on spoolpi, `http://127.0.0.1:8010`, printer id 1); the station uses Bambuddy's REST API and websocket with a scoped API key (§6.4) |
+| Printer: Hotel (added 2026-11-15) | Bambu Lab H3C with an AMS 3H (nine slots), managed by Bambuddy (Docker on spoolpi, `http://127.0.0.1:8010`, printer id 1; since 2026-11-29 a local build of `dev` 7feb5fe, 1.3.3b1, plus PR #3586 f691017, previously 1.3.1); the station uses Bambuddy's REST API and websocket with a scoped API key (§6.4) |
 | Name resolution | `.local`/mDNS unreliable on spoolpi — use IP addresses |
 | Scale | DYMO M10, USB `0922:8003`, `/dev/hidraw*` via `99-dymo-scale.rules` |
 | QR scanner | TMS HID keyboard, `/dev/input/by-id/usb-TMS_HIDKeyBoard_1234567890abcd-event-kbd` |
