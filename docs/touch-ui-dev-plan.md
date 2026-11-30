@@ -1084,3 +1084,10 @@ Append dated notes here (verified API details, gotchas, measurements).
   into the `bambuddy_bambuddy_data` volume (1.3.1 may not read a database
   the dev build has updated), set `image: bambuddy:1.3.1-pr3586-b0c0039` in
   `docker-compose.yml` and `docker compose up -d`.
+- 2026-11-30: second review round of #3585/#3586 deployed for testing:
+  `bambuddy:1.3.3b1-pr3586-eaa3f43` is the 2026-11-30 `daily` image
+  (`sha256:c113d04…`, backend checked identical to `dev` 7439170) with the
+  PR's 11 backend files at the local, unpushed eaa3f43, built from
+  `~/bambuddy/dev-pr3586/next`. Assignments and Spoolman weights unchanged.
+  Previous image `bambuddy:1.3.3b1-pr3586-f691017`, data backup
+  `backups/bambuddy_data-1.3.3b1-pr3586-f691017-20261130-160303.tgz`.
