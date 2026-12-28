@@ -56,6 +56,9 @@
 #define LV_GRADIENT_MAX_STOPS 4
 #define LV_USE_DRAW_SW_COMPLEX_GRADIENTS 1
 
+/* The spool card's QR code links to the spool in Spoolman. */
+#define LV_USE_QRCODE 1
+
 #define LV_USE_THEME_DEFAULT 1
 #define LV_THEME_DEFAULT_DARK 1
 #define LV_THEME_DEFAULT_GROW 0

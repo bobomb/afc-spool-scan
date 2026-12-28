@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import socket
 import sys
 from collections.abc import Iterable
 from dataclasses import replace
@@ -34,13 +35,23 @@ from .sim.printers import FIXTURES as PRINTER_FIXTURES
 from .sim.printers import SimPrinterServer
 from .sim.spoolman import SimSpoolman, load_spool_fixtures
 from .simcontrol import SimControl
-from .spoolman import SpoolmanClient
+from .spoolman import SpoolmanClient, is_loopback_url, spoolman_pages, spoolman_spool_url
 from .state import ServiceInfo, Store
-from .web import WebServer, spoolman_pages
+from .web import WebServer
 
 log = logging.getLogger(__name__)
 
 HEALTH_INTERVAL_S = 10.0
+
+
+def lan_address() -> str | None:
+    """This machine's address on the LAN (the interface of its default route); a UDP connect sends nothing."""
+    with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect(("192.0.2.1", 9))
+        address = sock.getsockname()[0]
+        if not address.startswith("127.") and address != "0.0.0.0":
+            return address
+    return None
 
 
 class Station:
@@ -60,6 +71,8 @@ class Station:
         self.scale_interval = scale_interval
         self.countdown_tick_s = countdown_tick_s
         self.bambuddy_options = dict(bambuddy_options or {})
+        # Where phones reach this machine, for the spool card's Spoolman link (replaceable in tests).
+        self.lan_address = lan_address
         dry_run = not (config.writes_enabled("printers") and config.writes_enabled("spoolman"))
         self.store = Store(ServiceInfo(
             version=__version__, protocol=PROTOCOL, hardware=config.hardware, printers=config.printers_mode,
@@ -229,6 +242,7 @@ class Station:
             spoolman=self.spoolman, printers=self.printers, scale=self.scale, cues=audio, sim=sim,
             catalog=self.catalog,
         )
+        self.actions.spool_link = self._spool_link
         self.scan_flow = ScanFlow(self.actions, self.store, self.settings, config.spoolman_prefix,
                                   tick_s=self.countdown_tick_s)
         self.actions.scan_flow = self.scan_flow
@@ -253,14 +267,26 @@ class Station:
             "on" if config.writes else "off",
         )
 
+    @property
+    def spoolman_web(self) -> str | None:
+        """Spoolman's web pages: SPOOLMAN_WEB_URL, else the live API's address without /api/v1."""
+        config = self.config
+        if config.spoolman_web_url:
+            return config.spoolman_web_url
+        return spoolman_pages(config.spoolman_url) if config.spoolman_mode == "live" else None
+
+    def _spool_link(self, spool_id: int) -> str | None:
+        """The spool's Spoolman page for a phone: a Spoolman on this machine is reached through its LAN address."""
+        pages = self.spoolman_web
+        if pages is None:
+            return None
+        link = spoolman_spool_url(pages, spool_id, self.lan_address())
+        return None if link is None or is_loopback_url(link) else link
+
     async def _start_web(self, host: str, port: int) -> None:
         """The web view is optional: the station keeps running without it if its port is taken."""
-        config = self.config
-        pages = config.spoolman_web_url
-        if not pages and config.spoolman_mode == "live":
-            pages = spoolman_pages(config.spoolman_url)
         assert self.spoolman is not None
-        web = WebServer(self.store, host, port, spool_lookup=self.spoolman.get_spool, spoolman_web=pages or None)
+        web = WebServer(self.store, host, port, spool_lookup=self.spoolman.get_spool, spoolman_web=self.spoolman_web)
         try:
             await web.start()
         except OSError as error:

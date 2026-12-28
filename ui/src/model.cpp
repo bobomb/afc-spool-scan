@@ -140,6 +140,17 @@ std::optional<SpoolInfo> parse_spool(const json& data)
     spool.archived = boolean(data, "archived");
     spool.low_stock = boolean(data, "low_stock");
     spool.message = str(data, "message");
+    spool.diameter_mm = number(data, "diameter_mm");
+    spool.density = number(data, "density");
+    spool.extruder_temp = number(data, "extruder_temp");
+    spool.bed_temp = number(data, "bed_temp");
+    spool.remaining_length_mm = number(data, "remaining_length_mm");
+    spool.lot_nr = str(data, "lot_nr");
+    spool.comment = str(data, "comment");
+    spool.first_used = str(data, "first_used");
+    spool.registered = str(data, "registered");
+    spool.rfid = boolean(data, "rfid");
+    spool.spoolman_url = str(data, "spoolman_url");
     return spool;
 }
 
@@ -192,6 +203,7 @@ Printer parse_printer(const json& data)
             lane.low_stock = boolean(item, "low_stock");
             lane.settings_pending = boolean(item, "settings_pending");
             lane.nozzle = str(item, "nozzle");
+            lane.nozzle_detail = str(item, "nozzle_detail");
             lane.filament_mm = number(item, "filament_mm");
             lane.wrong_filament = boolean(item, "wrong_filament");
             printer.lanes.push_back(std::move(lane));

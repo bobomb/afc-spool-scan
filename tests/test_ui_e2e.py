@@ -178,3 +178,50 @@ async def test_ui_weigh_load_and_undo(station: Station, tmp_path: Path) -> None:
         assert data[:8] == b"\x89PNG\r\n\x1a\n"
         assert len(data) > 800 * 480 * 3
     assert "weighed.png" in stdout.decode()
+
+
+async def run_script(exe: Path, station: Station, tmp_path: Path, name: str, text: str) -> None:
+    script = tmp_path / f"{name}.script"
+    script.write_text(text, encoding="utf-8")
+    process = await asyncio.create_subprocess_exec(
+        str(exe), "--snapshot", str(tmp_path / "shots"), "--connect", "--port", str(station.ipc_port),
+        "--script", str(script), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await asyncio.wait_for(process.communicate(), 90)
+    assert process.returncode == 0, stderr.decode(errors="replace")
+
+
+# Kestrel lane1 (#84) tile, its popover's More..., and the spool card's Weigh full spool and Archive.
+OPEN_CARD_84 = "tap 140 268\nwait 600\ntap 255 358\nwait 600\n"
+
+
+@pytest.mark.e2e
+async def test_ui_spool_card_weighs_a_full_spool(station: Station, tmp_path: Path) -> None:
+    exe = find_ui()
+    if exe is None:
+        pytest.skip("station-ui is not built")
+    # 112 g is used on #84, so the service asks a second time before resetting it.
+    await run_script(exe, station, tmp_path, "full", (
+        'request sim.scale {"grams": 1210}\nwait 300\n' + OPEN_CARD_84 +
+        "tap 359 356\nwait 400\ntap 513 369\nwait 800\nshot again\ntap 513 362\nwait 1000\nshot saved\n"
+    ))
+    spool = station.sim_spoolman.spools[84]
+    assert spool["spool_weight"] == pytest.approx(210)
+    assert spool["used_weight"] == 0
+    assert [(e["action"], e["spool_id"]) for e in station.store.activity] == [("full_spool", 84)]
+    assert station.store.spool is None
+
+
+@pytest.mark.e2e
+async def test_ui_spool_card_archives_after_confirm_and_undo_restores(station: Station, tmp_path: Path) -> None:
+    exe = find_ui()
+    if exe is None:
+        pytest.skip("station-ui is not built")
+    # A second tap on the same tile closes the popover; the third opens it again.
+    await run_script(exe, station, tmp_path, "archive", (
+        "tap 140 268\nwait 400\ntap 140 268\nwait 400\n" + OPEN_CARD_84 +
+        "tap 613 356\nwait 400\nshot confirm\ntap 513 320\nwait 1000\nshot archived\n"
+        "tap 732 452\nwait 1000\nshot undone\n"
+    ))
+    assert [(e["action"], e["undone"]) for e in station.store.activity] == [("undo", False), ("archive_spool", True)]
+    assert station.sim_spoolman.spools[84]["archived"] is False

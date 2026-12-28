@@ -30,6 +30,12 @@ std::optional<std::time_t> parse_iso_utc(const std::string& text);
 std::string local_time_of_day(const std::string& iso_utc);
 // Local calendar date "YYYY-MM-DD"; empty when the input is invalid.
 std::string local_date(const std::string& iso_utc);
+// "Nov 14, 2026", or with the time "Nov 14, 11:00".
+std::string fmt_month_day(const std::tm& when, bool with_time);
+// fmt_month_day of an ISO UTC time in local time; empty when the input is invalid.
+std::string local_month_day(const std::string& iso_utc, bool with_time);
+// Filament length from millimetres: "8.5 m", "205 m", "1.2 km".
+std::string fmt_length(double mm);
 // "#RRGGBB" -> 0xRRGGBB, or fallback.
 std::uint32_t parse_hex_color(const std::string& text, std::uint32_t fallback);
 // Perceived luminance 0..255 for choosing readable text on a swatch.

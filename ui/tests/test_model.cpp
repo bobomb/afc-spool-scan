@@ -153,6 +153,39 @@ TEST_CASE("tolerates wrong types and missing fields")
     CHECK(model.apply_snapshot(json::array()) == 0);
 }
 
+TEST_CASE("spool_info details and a slot's nozzle in words")
+{
+    const auto spool = parse_spool(json::parse(
+        R"({"id": 104, "vendor": "Bambu Lab", "name": "PLA Basic Cyan", "material": "PLA", "remaining_g": 88,)"
+        R"( "initial_weight_g": 1000, "diameter_mm": 1.75, "density": 1.24, "extruder_temp": 220, "bed_temp": 55,)"
+        R"( "remaining_length_mm": 29500.4, "lot_nr": "B2611", "comment": null, "first_used": "2026-09-01T10:00:00Z",)"
+        R"( "registered": "2026-08-30T08:00:00Z", "rfid": true,)"
+        R"( "spoolman_url": "http://192.0.2.15:7912/spool/show/104"})"));
+    REQUIRE(spool);
+    CHECK(*spool->diameter_mm == doctest::Approx(1.75));
+    CHECK(*spool->density == doctest::Approx(1.24));
+    CHECK(*spool->extruder_temp == doctest::Approx(220));
+    CHECK(*spool->bed_temp == doctest::Approx(55));
+    CHECK(*spool->remaining_length_mm == doctest::Approx(29500.4));
+    CHECK(spool->lot_nr == "B2611");
+    CHECK(spool->comment.empty());
+    CHECK(spool->first_used == "2026-09-01T10:00:00Z");
+    CHECK(spool->registered == "2026-08-30T08:00:00Z");
+    CHECK(spool->rfid);
+    CHECK(spool->spoolman_url == "http://192.0.2.15:7912/spool/show/104");
+    const auto plain = parse_spool(json::parse(R"({"id": 7})"));
+    REQUIRE(plain);
+    CHECK_FALSE(plain->rfid);
+    CHECK_FALSE(plain->diameter_mm);
+    CHECK(plain->spoolman_url.empty());
+
+    const Printer printer = parse_printer(json::parse(
+        R"({"key": "hotel", "kind": "bambuddy", "lanes": [{"lane": "3H-5", "nozzle": "0.6 HF",)"
+        R"( "nozzle_detail": "0.6 mm, hardened steel, high flow"}]})"));
+    REQUIRE(printer.lanes.size() == 1);
+    CHECK(printer.lanes[0].nozzle_detail == "0.6 mm, hardened steel, high flow");
+}
+
 TEST_CASE("protocol mismatch and connection state")
 {
     Model model;

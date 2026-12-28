@@ -83,6 +83,20 @@ struct SpoolInfo {
     bool archived = false;
     bool low_stock = false;
     std::string message;
+    // From spool_info only (the spool popover and card).
+    std::optional<double> diameter_mm;
+    std::optional<double> density;
+    std::optional<double> extruder_temp;
+    std::optional<double> bed_temp;
+    std::optional<double> remaining_length_mm;
+    std::string lot_nr;
+    std::string comment;
+    std::string first_used;
+    std::string registered;
+    // A Bambu RFID tag is linked to the spool.
+    bool rfid = false;
+    // The spool's page in Spoolman, as a phone on the LAN reaches it (empty if unknown).
+    std::string spoolman_url;
 };
 
 struct Lane {
@@ -105,6 +119,8 @@ struct Lane {
     bool settings_pending = false;
     // Bambu slot: the nozzle of the hotend it feeds, e.g. "0.4", "0.6 HF" or "0.4 2.85mm" (empty if unknown).
     std::string nozzle;
+    // ...and in words: "0.6 mm, hardened steel, high flow".
+    std::string nozzle_detail;
     // Filament diameter the lane's tool takes (mm); whether the lane's spool is another size in Spoolman.
     std::optional<double> filament_mm;
     bool wrong_filament = false;

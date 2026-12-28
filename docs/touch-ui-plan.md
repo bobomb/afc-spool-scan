@@ -224,6 +224,9 @@ Rules carried over from the current scanner behaviour:
 | 9 | **Low-stock highlighting** | Lanes and looked-up spools below a threshold are highlighted. |
 | 10 | **Health / connection status** | Spoolman, Kilo, Yankee, Hotel and scale connection indicators; scale status detail. A Bambu printer that is switched off (Bambuddy up, printer off) is shown as "Off", not as a problem; Bambuddy itself unreachable is "offline" like a Moonraker printer. |
 | 11 | **Screen idle management** | Blank/dim after idle; wake on touch, scan or scale change. Dimming needs a software backlight (verify, §2.1); otherwise blank to a black screen. When the screen goes off the station goes to sleep: the selected spool is deselected and the pending next spool is cleared on both printers (added 2026-10-19; undoable, in the Log), and scans go back to Weigh + Load (2026-11-26, §5.1). |
+| 12 | **Spool details** | Added 2026-12-28 (user). Tapping a lane tile on the station screen shows that spool's Spoolman details in a popover; **More…** opens the spool card with everything Spoolman knows and the spool operations below (§5.1). |
+| 13 | **Weigh full spool** | Added 2026-12-28 (user: "weighing the full spool (to determine the empty spool weight since most spools are 1kg)"). A full, unused spool on the scale: its empty spool weight is the scale reading less the filament it holds when full (Spoolman's initial weight), and its used weight becomes 0. The filament's default empty spool weight is set too when it has none. Undoable. |
+| 14 | **Archive spool** | Added 2026-12-28 (user). Archive (or unarchive) a spool in Spoolman from the spool card, after a confirmation that names the lanes it is still in. Undoable. |
 
 ### 4.3 Explicitly excluded — **Decided**
 
@@ -269,13 +272,15 @@ screen.
   Next to it: spool #, vendor, name, material, location, the share left
   ("70% left") and tare; on the right the scale
   weight and the Spoolman check ("Matches Spoolman", "Off by +349 g",
-  "Scale empty", "Scale off"). Tapping anywhere on the box opens the
-  keypad. With no spool selected the box shows a dashed "Type ID" tile,
+  "Scale empty", "Scale off"). Tapping the box opens the keypad; tapping
+  the selected spool's tile opens its spool card (below, 2026-12-28).
+  With no spool selected the box shows a dashed "Type ID" tile,
   "Scan a spool / or tap here to type its ID"; an unknown ID shows "Not
   found in Spoolman".
-- **Printer cards.** One card per printer, display only: status, lanes and
-  the pending next spool at the bottom. Load always goes to every printer
-  (§4.2 #1), so there is no target selection. Cards are ordered as in
+- **Printer cards.** One card per printer: status, lanes and the pending
+  next spool at the bottom. Load always goes to every printer (§4.2 #1), so
+  there is no target selection; tapping a lane tile opens the spool popover
+  (below, 2026-12-28). Cards are ordered as in
   `PRINTERS` (left to right) and titled with the printer name set in
   Mainsail (falling back to the configured name); the same name is used on
   the Printers screen, in the status line and in result messages (2026-10-19).
@@ -325,7 +330,33 @@ screen.
 - **More.** "<picked action> now" runs the picked action on the selected
   spool, for a spool typed on the keypad or not acted on yet (fill mode, a
   cancelled countdown, a weight to retake); then **Assign to lane…** and
-  **Record empty spool**. Disabled until a spool is selected.
+  **Record empty spool**. **Spool details…** on top opens the selected
+  spool's card (2026-12-28). Disabled until a spool is selected.
+- **Spool popover (user, 2026-12-28: mockup A).** Tapping a lane tile shows
+  a popover beside the tile (above it, else below, right or left), with an
+  arrow to the tile and the tile outlined: colour swatch, spool # and
+  vendor, name, material, diameter and RFID; grams left of the initial
+  weight with the share and a bar (live from the lane); where it is (lane,
+  tool and nozzle, "in tool"), print temperatures and last used, read from
+  Spoolman when it opens ("Loading…" until then). **More…** opens the spool
+  card, **Select** makes it the selected spool. An empty or untagged lane
+  shows the lane, its nozzle and status, and **Assign #N here** when a spool
+  is selected. Tapping another tile moves the popover there; tapping the
+  same tile or anywhere else closes it. It closes when the lane's spool
+  changes, on a scan, and when the station sleeps.
+- **Spool card (user, 2026-12-28: "A with More opening B").** A dialog over
+  the screen: the spool as a filled tile with its ring and grams left, LOW
+  and the share left, and a QR code that opens the spool in Spoolman on a
+  phone; beside it up to ten facts in two columns (where it is, location,
+  remaining, length left, used, empty spool, expected scale weight, print
+  temperatures, nozzle, last and first used, lot, added; facts Spoolman
+  doesn't know are left out), then **Weigh full spool** and **Archive**
+  (**Unarchive** on an archived spool), **Assign to lane…** and **Select
+  spool**. × or a tap outside closes it. Weigh full spool shows the scale
+  reading, the filament when full and the empty spool weight it would save
+  before saving, and asks again when Spoolman has filament used on the spool
+  (it is reset to 0) or the empty spool weight is unusual (outside
+  40–500 g). Archive asks first, naming the lanes the spool is still in.
 - **Keypad.** A sheet over the screen: digits, backspace, **Clear** (also
   deselects the spool, like Esc), **Look up**; × or a tap outside closes it.
   A digit on a hardware keyboard opens it with that digit typed. A scan
@@ -614,3 +645,4 @@ Detailed tasks: dev plan §8.
 | 2026-11-21 | User, changes §5.1: taller station tiles; the "PRINTERS · Load sets the next spool…" line is removed and the bottom buttons are lower (46 px). |
 | 2026-11-26 | User, changes §5.1 (action bar): Weigh, Load and Weigh + Load become a selector of what the next scan does, Weigh + Load by default, reset to the default when the station sleeps. Not the user's words (chosen so typed IDs keep working): More gets "<picked action> now" for the selected spool. |
 | 2026-11-27 | User (web view on a desktop "looks bad"): the H3C's nine slots in a single row; hovering a spool shows its Spoolman details with a link to it in Spoolman (§3.4). Chosen with it, not the user's words: every printer's lanes become tiles like the H3C's, the Vorons side by side above the H3C. |
+| 2026-12-28 | User (from mockups A–D): tapping a station tile opens popover A, whose More… opens card B (§5.1). User: B gets Spoolman operations, weighing the full spool to find the empty spool weight (most spools are 1 kg) and archiving a spool (§4.2 #12–14). Chosen with it, not the user's words: Weigh full spool resets used to 0, sets the filament's default only when it has none and asks again when used > 0 or the result is outside 40–500 g; archive asks first; both are undoable; the card is also opened from the top box's tile and More → Spool details…; its QR code links to `SPOOLMAN_WEB_URL`, else the station's LAN address; up to ten facts; price left out. |

@@ -117,15 +117,19 @@ async def build_three() -> dict[str, Any]:
             await act("load", spool_id=93)
             await wait_until(lambda: all(lane.remaining_pct is not None for p in station.store.printers.values()
                                          for lane in p.lanes if lane.spool_id is not None))
+            # The spool card's QR code: a placeholder address instead of this PC's.
+            station.actions.spool_link = lambda spool_id: f"http://192.0.2.15:7912/spool/show/{spool_id}"
+            details = {spool_id: (await act("spool_info", spool_id=spool_id))["data"] for spool_id in (84, 104)}
             hello = {"type": "hello", "protocol": 1, "service_version": __version__, "hardware": "sim",
                      "printers": "sim", "spoolman": "sim", "writes": False}
-            return {"hello": hello, "snapshot": json.loads(json.dumps(station.store.snapshot()))}
+            return {"hello": hello, "snapshot": json.loads(json.dumps(station.store.snapshot())),
+                    "details": json.loads(json.dumps(details))}
         finally:
             await station.stop()
 
 
 def sample(base: dict[str, Any], screens: list[str], **changes: Any) -> dict[str, Any]:
-    data = {key: copy.deepcopy(value) for key, value in base.items() if key != "multicolor"}
+    data = {key: copy.deepcopy(value) for key, value in base.items() if key not in ("multicolor", "details")}
     data["screens"] = screens
     for key, value in changes.items():
         data[key] = value
@@ -212,6 +216,15 @@ def main() -> int:
     hotel.update(connected=False, off=True, klippy_state="off", pending_spool=None, pending_confirmed=False)
     three_off["snapshot"]["activity"] = three_off["snapshot"]["activity"][1:]
     samples["three_off"] = three_off
+    # The spool popover over a bottom-row tile (opens above) and a top-row tile (opens below), on an empty lane,
+    # and the spool card, as the service answers spool_info.
+    details = three["details"]
+    samples["spool_popover"] = sample(three, ["main"], spool_popover={
+        "printer": "hotel", "lane": "3H-5", "details": details["104"]})
+    samples["spool_popover_top"] = sample(three, ["main"], spool_popover={
+        "printer": "kilo", "lane": "lane1", "details": details["84"]})
+    samples["spool_popover_empty"] = sample(three, ["main"], spool_popover={"printer": "kilo", "lane": "lane4"})
+    samples["spool_card"] = sample(three, ["main"], spool_card={"details": details["104"]})
 
     OUT.mkdir(parents=True, exist_ok=True)
     for name, data in samples.items():

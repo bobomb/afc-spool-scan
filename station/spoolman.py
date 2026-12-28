@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 import aiohttp
+from yarl import URL
 
 from .state import SpoolInfo
 
 log = logging.getLogger(__name__)
+
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "0.0.0.0", "::"})
 
 
 class SpoolmanError(Exception):
@@ -182,3 +186,70 @@ def spool_info_from_api(data: dict[str, Any], low_stock_g: float) -> SpoolInfo:
         archived=bool(data.get("archived", False)),
         low_stock=remaining is not None and remaining < low_stock_g,
     )
+
+
+def spool_tag(data: dict[str, Any]) -> str | None:
+    """Bambu RFID tray UUID linked to the spool. Spoolman keeps extra fields JSON-encoded, so it is a quoted
+    string."""
+    raw = (data.get("extra") or {}).get("tag")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        value = raw
+    return value.strip().upper() or None if isinstance(value, str) else None
+
+
+def _text(value: Any) -> str | None:
+    return (value.strip() or None) if isinstance(value, str) else None
+
+
+def _float(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def spool_details(data: dict[str, Any], low_stock_g: float) -> dict[str, Any]:
+    """A spool for the popover and the spool card: the station's spool fields plus Spoolman fields the station
+    doesn't keep."""
+    filament = data.get("filament") or {}
+    details = asdict(spool_info_from_api(data, low_stock_g))
+    del details["message"]
+    details.update(
+        diameter_mm=_float(filament.get("diameter")),
+        density=_float(filament.get("density")),
+        extruder_temp=_float(filament.get("settings_extruder_temp")),
+        bed_temp=_float(filament.get("settings_bed_temp")),
+        remaining_length_mm=_float(data.get("remaining_length")),
+        lot_nr=_text(data.get("lot_nr")),
+        comment=_text(data.get("comment")),
+        first_used=_text(data.get("first_used")),
+        registered=_text(data.get("registered")),
+        rfid=spool_tag(data) is not None,
+    )
+    return details
+
+
+def spoolman_pages(api_url: str) -> str:
+    """Spoolman serves its web pages where its API lives, without /api/v1."""
+    url = api_url.rstrip("/")
+    return url[: -len("/api/v1")] if url.endswith("/api/v1") else url
+
+
+def spoolman_spool_url(pages: str, spool_id: int, host: str | None) -> str | None:
+    """The spool's page in Spoolman. A Spoolman on the station itself (127.0.0.1) is linked through `host`: the
+    name a browser opened the web view with, or the station's LAN address for the touch UI's QR code."""
+    try:
+        url = URL(pages)
+        if url.host in LOOPBACK_HOSTS and host:
+            url = url.with_host(host)
+        return str(url / "spool" / "show" / str(spool_id))
+    except (TypeError, ValueError):
+        return None
+
+
+def is_loopback_url(url: str) -> bool:
+    try:
+        return URL(url).host in LOOPBACK_HOSTS
+    except (TypeError, ValueError):
+        return False

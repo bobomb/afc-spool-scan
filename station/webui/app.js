@@ -50,7 +50,7 @@
   const ACTIONS = {
     weigh: "Weigh", weigh_load: "Weigh + Load", load: "Load", scan: "Scan", assign_lane: "Assign lane",
     empty_spool: "Empty spool", clear_pending: "Clear pending", undo: "Undo", lookup: "Look up",
-    spool_loaded: "Loaded", sleep: "Sleep", printer: "Printer",
+    spool_loaded: "Loaded", sleep: "Sleep", printer: "Printer", full_spool: "Full spool", archive_spool: "Archive",
   };
   const actionLabel = (action) => ACTIONS[action] || capitalize(String(action || "").replace(/_/g, " "));
   const printerLabel = (printer) => printer.display_name || printer.name;

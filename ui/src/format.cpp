@@ -76,6 +76,8 @@ std::string action_label(const std::string& action)
     if (action == "scan") return "Scan";
     if (action == "assign_lane") return "Assign lane";
     if (action == "empty_spool") return "Empty spool";
+    if (action == "full_spool") return "Full spool";
+    if (action == "archive_spool") return "Archive";
     if (action == "clear_pending") return "Clear pending";
     if (action == "undo") return "Undo";
     if (action == "lookup") return "Look up";
@@ -198,6 +200,34 @@ std::string local_date(const std::string& iso_utc)
     char buffer[48];
     std::snprintf(buffer, sizeof(buffer), "%04d-%02d-%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
     return buffer;
+}
+
+std::string fmt_month_day(const std::tm& when, bool with_time)
+{
+    static const char* const kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    const char* month = when.tm_mon >= 0 && when.tm_mon < 12 ? kMonths[when.tm_mon] : "?";
+    char buffer[48];
+    if (with_time) {
+        std::snprintf(buffer, sizeof(buffer), "%s %d, %02d:%02d", month, when.tm_mday, when.tm_hour, when.tm_min);
+    } else {
+        std::snprintf(buffer, sizeof(buffer), "%s %d, %04d", month, when.tm_mday, when.tm_year + 1900);
+    }
+    return buffer;
+}
+
+std::string local_month_day(const std::string& iso_utc, bool with_time)
+{
+    std::tm local{};
+    if (!local_tm(iso_utc, local)) return std::string();
+    return fmt_month_day(local, with_time);
+}
+
+std::string fmt_length(double mm)
+{
+    const double metres = mm / 1000.0;
+    if (metres >= 1000.0) return fmt_number(metres / 1000.0, 1) + " km";
+    return fmt_number(metres, metres < 10.0 ? 1 : 0) + " m";
 }
 
 std::uint32_t parse_hex_color(const std::string& text, std::uint32_t fallback)

@@ -48,8 +48,8 @@ void MoreMenu::show(int spool_id)
     ui::on_click(catcher_, [this] { close(); });
 
     lv_obj_t* menu = ui::container(catcher_);
-    lv_obj_set_pos(menu, kMenuX, kMenuBottom - 3 * kRowH);
-    lv_obj_set_size(menu, kMenuW, 3 * kRowH);
+    lv_obj_set_pos(menu, kMenuX, kMenuBottom - 4 * kRowH);
+    lv_obj_set_size(menu, kMenuW, 4 * kRowH);
     lv_obj_set_style_radius(menu, 16, 0);
     lv_obj_set_style_bg_color(menu, theme.surface_alt(), 0);
     lv_obj_set_style_bg_opa(menu, LV_OPA_COVER, 0);
@@ -66,20 +66,28 @@ void MoreMenu::show(int spool_id)
     std::string what = "Weigh " + id + ", set it as next spool";
     if (action == "weigh") what = "Save the weight of " + id;
     if (action == "load") what = "Set " + id + " as next spool";
-    lv_obj_t* run = menu_row(menu, theme, 0, action_label(action) + " now", theme.text(), what);
+    // New rows go on top, so the rows above the More button stay where hands know them.
+    lv_obj_t* details = menu_row(menu, theme, 0, "Spool details...", theme.text(),
+                                 "Spoolman info, weigh full, archive");
+    ui::on_click(details, [this, spool_id] {
+        close();
+        app_.open_spool_card(spool_id);
+    });
+    divider(menu, theme, kRowH);
+    lv_obj_t* run = menu_row(menu, theme, kRowH, action_label(action) + " now", theme.text(), what);
     ui::on_click(run, [this] {
         close();
         app_.run_scan_action();
     });
-    divider(menu, theme, kRowH);
-    lv_obj_t* assign = menu_row(menu, theme, kRowH, "Assign to lane...", theme.text(),
+    divider(menu, theme, 2 * kRowH);
+    lv_obj_t* assign = menu_row(menu, theme, 2 * kRowH, "Assign to lane...", theme.text(),
                                 "Pick a printer lane for " + id);
     ui::on_click(assign, [this] {
         close();
         app_.open_assign();
     });
-    divider(menu, theme, 2 * kRowH);
-    lv_obj_t* empty = menu_row(menu, theme, 2 * kRowH, "Record empty spool", theme.error(),
+    divider(menu, theme, 3 * kRowH);
+    lv_obj_t* empty = menu_row(menu, theme, 3 * kRowH, "Record empty spool", theme.error(),
                                "Weigh the core, then archive " + id);
     ui::on_click(empty, [this] {
         close();

@@ -70,6 +70,17 @@ public:
     // Pick what a scan does (the station screen's selector), and run that action on the selected spool.
     void set_scan_action(const std::string& action);
     void run_scan_action();
+    // Spool popover (a tapped lane tile) and spool card (popover More..., the top box's tile, More menu).
+    void open_spool_popover(const std::string& printer, const std::string& lane, const lv_area_t& tile);
+    void popover_tap(const lv_point_t& point);
+    void open_spool_card(int spool_id);
+    void select_spool(int spool_id);
+    void assign_spool(int spool_id, const std::string& printer = std::string(),
+                      const std::string& lane = std::string());
+    void weigh_full_spool(int spool_id);
+    void archive_spool(int spool_id, bool archived);
+    std::optional<TileHit> tile_of(const std::string& printer, const std::string& lane) const;
+    bool sample_mode() const { return sample_mode_; }
     void empty_spool();
     void open_assign(std::string printer = std::string(), std::string lane = std::string());
     void assign(int spool_id, const std::string& printer, const std::string& lane);
@@ -98,6 +109,10 @@ private:
     // The spool is captured so a confirmation never applies to a different spool.
     void send_weigh(int spool, bool confirm);
     void send_weigh_load(int spool, bool confirm);
+    void fetch_spool_info(int spool_id);
+    void send_full_spool(int spool_id, bool confirm);
+    void send_archive(int spool_id, bool archived, bool confirm);
+    void close_spool_views();
     void sync_prompt();
     void attach_keyboard();
     static void on_key(lv_event_t* e);
@@ -137,6 +152,8 @@ private:
     std::unique_ptr<StatusOverlay> status_;
     std::unique_ptr<KeypadSheet> keypad_;
     std::unique_ptr<MoreMenu> more_;
+    std::unique_ptr<SpoolPopover> popover_;
+    std::unique_ptr<SpoolCard> card_;
 };
 
 }  // namespace station

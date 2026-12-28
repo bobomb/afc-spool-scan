@@ -16,9 +16,9 @@ from conftest import sim_config, wait_until
 
 from station import web as web_module
 from station.app import Station
-from station.spoolman import SpoolmanError, SpoolNotFound
+from station.spoolman import SpoolmanError, SpoolNotFound, spoolman_pages, spoolman_spool_url
 from station.state import ScaleState, ServiceInfo, Store
-from station.web import WebServer, spoolman_pages, spoolman_spool_url
+from station.web import WebServer
 
 
 @pytest.fixture

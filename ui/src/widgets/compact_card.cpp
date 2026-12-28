@@ -100,6 +100,12 @@ void CompactCard::build_tiles(std::size_t count)
         tile->pending = ui::dot(tile->root, 9, theme.warn());
         lv_obj_align(tile->pending, LV_ALIGN_TOP_RIGHT, -2, kRingY);
         lv_obj_set_style_border_width(tile->pending, 2, 0);
+        ui::on_click(tile->root, [this, i] {
+            if (static_cast<std::size_t>(i) >= lanes_.size()) return;
+            lv_area_t area;
+            lv_obj_get_coords(tiles_[static_cast<std::size_t>(i)]->root, &area);
+            app_.open_spool_popover(key_, lanes_[static_cast<std::size_t>(i)], area);
+        });
         tiles_.push_back(std::move(tile));
     }
 }
@@ -128,6 +134,9 @@ void CompactCard::update(const Printer& printer, bool online)
     ui::set_text(next_, printer.pending_spool ? LV_SYMBOL_DOWNLOAD " #" + std::to_string(*printer.pending_spool) : "");
 
     lv_obj_set_style_opa(lanes_box_, static_cast<lv_opa_t>(up ? LV_OPA_COVER : 115), 0);
+    key_ = printer.key;
+    lanes_.clear();
+    for (const Lane& lane : printer.lanes) lanes_.push_back(lane.lane);
     if (tiles_.size() != printer.lanes.size()) {
         build_tiles(printer.lanes.size());
     }
@@ -177,6 +186,30 @@ void CompactCard::update(const Printer& printer, bool online)
         ui::set_hidden(tile.line1, low || wrong);
         ui::set_hidden(tile.pending, !(lane.spool_id && lane.settings_pending));
     }
+}
+
+std::optional<TileHit> CompactCard::tile_at(const lv_point_t& point) const
+{
+    for (std::size_t i = 0; i < tiles_.size() && i < lanes_.size(); ++i) {
+        lv_area_t area;
+        lv_obj_get_coords(tiles_[i]->root, &area);
+        if (point.x >= area.x1 && point.x <= area.x2 && point.y >= area.y1 && point.y <= area.y2) {
+            return TileHit{key_, lanes_[i], area};
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<TileHit> CompactCard::tile_named(const std::string& printer, const std::string& lane) const
+{
+    if (printer != key_) return std::nullopt;
+    for (std::size_t i = 0; i < tiles_.size() && i < lanes_.size(); ++i) {
+        if (lanes_[i] != lane) continue;
+        lv_area_t area;
+        lv_obj_get_coords(tiles_[i]->root, &area);
+        return TileHit{key_, lanes_[i], area};
+    }
+    return std::nullopt;
 }
 
 }  // namespace station

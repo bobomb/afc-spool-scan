@@ -61,6 +61,98 @@ std::optional<double> spool_remaining_pct(const SpoolInfo& spool)
     return std::clamp(*spool.remaining_g / *spool.initial_weight_g * 100.0, 0.0, 100.0);
 }
 
+namespace {
+const char* const kDot = " \xE2\x80\xA2 ";
+const char* const kDeg = "\xC2\xB0" "C";
+}  // namespace
+
+std::vector<SpoolPlace> spool_lanes(const State& state, int spool_id)
+{
+    std::vector<SpoolPlace> places;
+    for (const Printer& printer : state.printers) {
+        for (const Lane& lane : printer.lanes) {
+            if (lane.spool_id != spool_id) continue;
+            SpoolPlace place;
+            place.printer_key = printer.key;
+            place.printer = printer.label();
+            place.lane = lane.lane;
+            place.tool = lane.map;
+            place.nozzle = lane.nozzle;
+            place.nozzle_detail = lane.nozzle_detail;
+            place.in_tool = lane.tool_loaded || (!printer.current_load.empty() && printer.current_load == lane.lane);
+            places.push_back(std::move(place));
+        }
+    }
+    return places;
+}
+
+std::vector<std::string> spool_armed(const State& state, int spool_id)
+{
+    std::vector<std::string> printers;
+    for (const Printer& printer : state.printers) {
+        if (printer.pending_spool == spool_id) printers.push_back(printer.label());
+    }
+    return printers;
+}
+
+std::string place_text(const SpoolPlace& place)
+{
+    std::string text = place.printer + " " + place.lane;
+    if (!place.tool.empty()) text += kDot + place.tool + (place.nozzle.empty() ? "" : " " + place.nozzle);
+    return text;
+}
+
+std::string print_temps(const SpoolInfo& spool)
+{
+    std::vector<std::string> parts;
+    if (spool.extruder_temp) parts.push_back(fmt_number(*spool.extruder_temp, 0) + " " + kDeg);
+    if (spool.bed_temp) parts.push_back("bed " + fmt_number(*spool.bed_temp, 0) + " " + kDeg);
+    return join(parts, kDot);
+}
+
+std::vector<SpoolFact> spool_facts(const SpoolInfo& spool, const std::vector<SpoolPlace>& lanes,
+                                   const std::vector<std::string>& armed)
+{
+    std::vector<SpoolFact> facts;
+    auto add = [&facts](const std::string& label, const std::string& value, bool warn = false) {
+        if (!value.empty()) facts.push_back({label, value, warn});
+    };
+    std::vector<std::string> in;
+    for (const SpoolPlace& place : lanes) {
+        in.push_back(place_text(place) + (place.in_tool ? kDot + std::string("in tool") : ""));
+    }
+    if (in.empty() && !armed.empty()) in.push_back("next spool on " + join(armed, ", "));
+    add("In", join(in, ", "));
+    add("Location", spool.location);
+    if (spool.remaining_g) {
+        const std::string of = spool.initial_weight_g ? " of " + fmt_grams(spool.initial_weight_g) : " g";
+        add("Remaining", fmt_number(*spool.remaining_g, 0) + of, spool.low_stock);
+    }
+    if (spool.remaining_length_mm) add("Length left", "~" + fmt_length(*spool.remaining_length_mm));
+    if (spool.used_weight_g) add("Used", fmt_grams(spool.used_weight_g));
+    if (spool.spool_weight_g) {
+        const std::string source = spool.tare_source == "filament" ? " (filament)"
+                                   : spool.tare_source == "vendor"  ? " (vendor)"
+                                                                    : "";
+        add("Empty spool", fmt_grams(spool.spool_weight_g) + source);
+    } else {
+        add("Empty spool", "unknown", true);
+    }
+    if (spool.expected_gross_g) add("On the scale", "~" + fmt_grams(spool.expected_gross_g));
+    add("Print", print_temps(spool));
+    for (const SpoolPlace& place : lanes) {
+        if (!place.nozzle_detail.empty()) {
+            add("Nozzle", place.nozzle_detail);
+            break;
+        }
+    }
+    add("Last used", local_month_day(spool.last_used, true));
+    add("First used", local_month_day(spool.first_used, false));
+    add("Lot", spool.lot_nr);
+    add("Added", local_month_day(spool.registered, false));
+    return facts;
+}
+
 HealthSummary summarize_health(const State& state, bool online)
 {
     using Level = HealthSummary::Level;

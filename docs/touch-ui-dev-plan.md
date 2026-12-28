@@ -264,7 +264,7 @@ Additive fields implemented beyond the example above (all protocol 1):
 | `spool` | `found` (false → `{id, found, message}` only), `initial_weight_g`, `used_weight_g`, `tare_source` (`spool`, `filament`, `vendor`), `colors` (every filament colour, from `multi_color_hexes`; `color` is the first) |
 | `printers[]` | `key`, `display_name` (the printer name set in Mainsail or Bambuddy, else null; the UI shows it instead of `name`), `kind` (`moonraker` or `bambuddy`), `off` (a Bambu printer switched off while Bambuddy runs: not an error, Load skips it), `klippy_state` (Bambuddy: `ready`, `off` or `disconnected`), `filename`, `pending_confirmed`; `afc_state`/`afc_error` carry the filament system state/error (Bambu: the HMS warning or error); lanes add `status`, `prep`, `load`, `remaining_pct` (lane `weight` as % of the spool's initial weight in Spoolman; null until known), `colors` (Spoolman colours, else the AFC lane or AMS tray colour) and `settings_pending` (Bambu slot settings apply after the print). Bambu lanes are the AMS 3H slots `3H-1`…`3H-9`; `map` is the tool their hotend is (`T1`…`T9`, numbered from 1 as on the H3C), and `nozzle` / `nozzle_detail` describe that hotend's nozzle (`"0.6 HF"` / `"0.6 mm, hardened steel, high flow"`; `"0.4 2.85mm"` for a TPU285 hotend; null without `nozzle_rack` data), `filament_mm` is the filament diameter the tool takes (2.85 for a TPU285 hotend, else 1.75; null when unknown) and `wrong_filament` that the lane's spool has another diameter in Spoolman; `prep` means a spool is in the slot |
 | `health` | `scale_status` |
-| `activity[]` | `code`, `dry_run`, `undone`; `action` may also be `scan`, `clear_pending`, `undo`, `spool_loaded` (a lane took the spool, so the service cleared it as next spool on the other printers; for a Bambu slot it also records the assignment, and undo unassigns it and arms the printers again), `sleep` (pending next spools cleared when the station went to sleep) and `printer` (a printer reports something to see, e.g. an RFID spool that differs from the scan; `code: printer_notice`) |
+| `activity[]` | `code`, `dry_run`, `undone`; `action` may also be `scan`, `clear_pending`, `undo`, `spool_loaded` (a lane took the spool, so the service cleared it as next spool on the other printers; for a Bambu slot it also records the assignment, and undo unassigns it and arms the printers again), `sleep` (pending next spools cleared when the station went to sleep), `full_spool`, `archive_spool` and `printer` (a printer reports something to see, e.g. an RFID spool that differs from the scan; `code: printer_notice`) |
 | `result` | `code`, `dry_run`, `data` (e.g. sanity figures with `needs_confirm`) |
 
 ### 5.3 Actions
@@ -278,6 +278,9 @@ Additive fields implemented beyond the example above (all protocol 1):
 | `clear_pending` | `printer` | Clear pending next spool on one printer |
 | `assign_lane` | `spool_id`, `printer`, `lane` | `SET_SPOOL_ID LANE=… SPOOL_ID=…` |
 | `empty_spool` | `spool_id`, `confirm?` | Stable weight → spool and filament `spool_weight`, archive |
+| `spool_info` | `spool_id` | Read a spool from Spoolman for the spool popover and card without selecting it: `data` is the `/api/spools/<id>` details (§5.4) with `spoolman_url` for the card's QR code (`SPOOLMAN_WEB_URL`, else Spoolman's own URL with a loopback host replaced by the station's LAN address; left out if it would still be loopback). Refreshes the spool in the catalog (and the selected `spool`) |
+| `full_spool` | `spool_id`, `confirm?` | A full spool on the scale: stable weight > 50 g less Spoolman's `initial_weight` → spool `spool_weight`, `used_weight` → 0, and filament `spool_weight` when it has none; `needs_confirm` (`data`: `gross_g`, `net_g`, `tare_g`, `used_g`) when `used_weight` ≥ 1 g or the result is outside 40–500 g; `not_full` when the scale reads less than the initial weight, `invalid_args` without an initial weight. Undoable |
+| `archive_spool` | `spool_id`, `archived?` (default true), `confirm?` | Archive or unarchive in Spoolman; archiving a spool still in a lane or pending as next spool answers `needs_confirm` (`data.places`) unless `confirm`. Undoable |
 | `undo` | `activity_id` | Revert an undoable activity |
 | `set_setting` | `key`, `value` | Persist a setting → `settings` event |
 | `set_scan_action` | `action` (`weigh_load`, `weigh`, `load`) | Pick what a scan runs → `scan.action`; in memory only, not logged |
@@ -295,7 +298,7 @@ service clears it there (`spool_loaded`). When the sanity check (§6.4) fails, t
 `{"ok":false,"code":"needs_confirm","message":"…","data":{…}}` and the UI
 re-sends with `"confirm":true`. `empty_spool` also answers `needs_confirm`
 when the measured weight is far from the known tare. Error `code`s:
-`scale_unavailable`, `scale_unstable`, `below_minimum`, `not_found`,
+`scale_unavailable`, `scale_unstable`, `below_minimum`, `not_found`, `not_full`,
 `printer_offline`, `printer_error` (AFC `!!` response), `spoolman_error`,
 `needs_confirm`, `invalid_args`, `undo_failed`, `internal_error`;
 `writes_disabled` is reserved (writes-off runs succeed as dry runs).
@@ -320,7 +323,7 @@ and the UI shows "incompatible service".
 | `/` | `webui/index.html` |
 | `/static/…` | `webui/style.css`, `webui/app.js` (no build step, no CDN) |
 | `/api/state` | the §5.2 snapshot as JSON |
-| `/api/spools/<id>` | one spool for the popover: the §5.2 `spool` fields plus `diameter_mm`, `extruder_temp`, `bed_temp`, `lot_nr`, `comment`, `first_used`, `registered` and `spoolman_url` (its Spoolman page); 404 `not_found`, 502 `spoolman_error`, 400 for id 0 |
+| `/api/spools/<id>` | one spool for the popover: the §5.2 `spool` fields plus `diameter_mm`, `density`, `extruder_temp`, `bed_temp`, `remaining_length_mm`, `rfid` (a Bambu tag is linked), `lot_nr`, `comment`, `first_used`, `registered` and `spoolman_url` (its Spoolman page); 404 `not_found`, 502 `spoolman_error`, 400 for id 0 |
 | `/ws` | WebSocket: `hello` (`read_only: true`), `snapshot`, then the same `event` messages as IPC |
 
 - No actions: anything a viewer sends on `/ws` is ignored.
@@ -703,6 +706,17 @@ within a phase unless noted. Each task ends with tests/build passing.
   *Done 2026-11-27; tests `test_web.py` (details, shared and cached reads,
   errors, links, no state change), `test_config.py`; screenshots of desktop,
   laptop (light, pinned), phone and live.*
+- [x] **F16** Spool popover and card (product plan §5.1, §4.2 #12–14, user
+  2026-12-28): tapping a station tile opens the popover (`spool_info`);
+  More… opens the card with a QR code to Spoolman, also from the top box's
+  tile and More → Spool details…; **Weigh full spool** (`full_spool`) and
+  **Archive** / **Unarchive** (`archive_spool`), both undoable.
+  *Done 2026-12-28; tests `test_actions.py` (spool_info, LAN link, full
+  spool, its checks, archive and undo), `test_web.py`, `test_format.cpp`,
+  `test_view_model.cpp`, `test_model.cpp`, `test_ui_e2e.py` (weigh full
+  through both confirmations; popover toggle, archive and undo); sample
+  screenshots of the popover above, beside and below a tile, an empty lane,
+  and the card.*
 
 ### P — spoolpi deployment
 

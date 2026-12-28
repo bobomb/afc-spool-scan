@@ -56,6 +56,11 @@ SpoolHero::SpoolHero(App& app, lv_obj_t* parent, int x, int y, int w, int h) : a
     lv_obj_set_size(tile_, kTile, kTile);
     lv_obj_set_style_radius(tile_, 18, 0);
     lv_obj_set_style_border_color(tile_, theme.border(), 0);
+    // The selected spool's tile opens its card; without one it is part of the box (type an ID).
+    ui::on_click(tile_, [this] {
+        if (const auto id = app_.spool_id()) app_.open_spool_card(*id);
+        else app_.open_keypad();
+    });
     ring_ = ui::ring(tile_, kRing, 9);
     lv_obj_center(ring_);
     lv_obj_t* center = ui::container(tile_);

@@ -45,6 +45,105 @@ TEST_CASE("selected spool remaining percent")
     CHECK_FALSE(spool_remaining_pct(spool).has_value());
 }
 
+namespace {
+
+State spool_places_state()
+{
+    State state;
+    Printer kilo;
+    kilo.key = "kilo";
+    kilo.name = "Kilo";
+    kilo.display_name = "Kestrel";
+    kilo.current_load = "lane2";
+    Lane lane1;
+    lane1.lane = "lane1";
+    lane1.map = "T0";
+    lane1.spool_id = 84;
+    Lane lane2;
+    lane2.lane = "lane2";
+    lane2.map = "T1";
+    lane2.spool_id = 84;
+    kilo.lanes = {lane1, lane2};
+    kilo.pending_spool = 97;
+    Printer hotel;
+    hotel.key = "hotel";
+    hotel.name = "H3C";
+    hotel.kind = "bambuddy";
+    Lane slot;
+    slot.lane = "3H-5";
+    slot.map = "T5";
+    slot.spool_id = 104;
+    slot.nozzle = "0.6 HF";
+    slot.nozzle_detail = "0.6 mm, hardened steel, high flow";
+    slot.tool_loaded = true;
+    hotel.lanes = {slot};
+    hotel.pending_spool = 97;
+    state.printers = {kilo, hotel};
+    return state;
+}
+
+}  // namespace
+
+TEST_CASE("where a spool is: lanes, next spool and place text")
+{
+    const State state = spool_places_state();
+    const auto lanes = spool_lanes(state, 84);
+    REQUIRE(lanes.size() == 2);
+    CHECK(lanes[0].printer == "Kestrel");
+    CHECK_FALSE(lanes[0].in_tool);
+    CHECK(lanes[1].in_tool);
+    CHECK(place_text(lanes[0]) == "Kestrel lane1 \xE2\x80\xA2 T0");
+    const auto slot = spool_lanes(state, 104);
+    REQUIRE(slot.size() == 1);
+    CHECK(slot[0].printer_key == "hotel");
+    CHECK(slot[0].in_tool);
+    CHECK(place_text(slot[0]) == "H3C 3H-5 \xE2\x80\xA2 T5 0.6 HF");
+    CHECK(spool_lanes(state, 7).empty());
+    CHECK(spool_armed(state, 97) == std::vector<std::string>{"Kestrel", "H3C"});
+    CHECK(spool_armed(state, 84).empty());
+}
+
+TEST_CASE("spool card facts in order, leaving out what Spoolman doesn't know")
+{
+    const State state = spool_places_state();
+    SpoolInfo spool;
+    spool.id = 104;
+    spool.remaining_g = 88;
+    spool.initial_weight_g = 1000;
+    spool.low_stock = true;
+    spool.used_weight_g = 912;
+    spool.spool_weight_g = 250;
+    spool.tare_source = "vendor";
+    spool.expected_gross_g = 338;
+    spool.extruder_temp = 220;
+    spool.bed_temp = 60;
+    spool.remaining_length_mm = 29500;
+    spool.lot_nr = "B2611";
+    const auto facts = spool_facts(spool, spool_lanes(state, 104), {});
+    std::vector<std::string> labels;
+    for (const SpoolFact& fact : facts) labels.push_back(fact.label);
+    CHECK(labels == std::vector<std::string>{"In", "Remaining", "Length left", "Used", "Empty spool", "On the scale",
+                                             "Print", "Nozzle", "Lot"});
+    CHECK(facts[0].value == "H3C 3H-5 \xE2\x80\xA2 T5 0.6 HF \xE2\x80\xA2 in tool");
+    CHECK(facts[1].value == "88 of 1000 g");
+    CHECK(facts[1].warn);
+    CHECK(facts[2].value == "~30 m");
+    CHECK(facts[4].value == "250 g (vendor)");
+    CHECK(facts[6].value == "220 \xC2\xB0" "C \xE2\x80\xA2 bed 60 \xC2\xB0" "C");
+    CHECK(facts[7].value == "0.6 mm, hardened steel, high flow");
+
+    SpoolInfo bare;
+    bare.id = 97;
+    const auto few = spool_facts(bare, {}, spool_armed(state, 97));
+    REQUIRE(few.size() == 2);
+    CHECK(few[0].label == "In");
+    CHECK(few[0].value == "next spool on Kestrel, H3C");
+    CHECK(few[1].label == "Empty spool");
+    CHECK(few[1].value == "unknown");
+    CHECK(few[1].warn);
+    CHECK(print_temps(bare).empty());
+}
+
 TEST_CASE("side rail status summary")
 {
     using Level = HealthSummary::Level;

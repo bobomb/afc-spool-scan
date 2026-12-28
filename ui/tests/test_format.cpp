@@ -68,6 +68,23 @@ TEST_CASE("ISO timestamps")
     CHECK(local_date("").empty());
 }
 
+TEST_CASE("month-day dates and filament lengths")
+{
+    std::tm when{};
+    when.tm_year = 2026 - 1900;
+    when.tm_mon = 10;
+    when.tm_mday = 4;
+    when.tm_hour = 9;
+    when.tm_min = 5;
+    CHECK(fmt_month_day(when, false) == "Nov 4, 2026");
+    CHECK(fmt_month_day(when, true) == "Nov 4, 09:05");
+    CHECK(local_month_day("2026-11-14T12:00:00Z", false).rfind("Nov 14, 2026", 0) == 0);
+    CHECK(local_month_day("never", true).empty());
+    CHECK(fmt_length(8456) == "8.5 m");
+    CHECK(fmt_length(205300) == "205 m");
+    CHECK(fmt_length(1234567) == "1.2 km");
+}
+
 TEST_CASE("display text fits the built-in fonts")
 {
     CHECK(display_text("PolyLite\xE2\x84\xA2\xC2\xA0" "ABS Yellow") == "PolyLite ABS Yellow");

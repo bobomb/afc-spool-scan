@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from conftest import wait_until
+from conftest import sim_config, wait_until
 
 from station.app import Station
 from station.spoolman import SpoolmanError
@@ -388,6 +389,85 @@ async def test_empty_spool_dry_run_when_writes_off(station: Station) -> None:
     assert result["message"] == "Spool 97: Dry run: would set 176.5 g as spool + filament tare and archive"
     assert [r[0] for r in station.sim_spoolman.requests[before:]] == ["GET"]  # type: ignore[union-attr]
     assert sim_spool(station, 97)["filament"]["spool_weight"] == 180.0
+
+
+async def test_spool_info_reads_a_spool_without_selecting_it(station: Station) -> None:
+    result = await act(station, "spool_info", spool_id=92)
+    assert result["ok"] and result["message"] == "Spool 92: Bambu Lab ABS Gray"
+    data = result["data"]
+    assert (data["id"], data["remaining_g"], data["spool_weight_g"], data["tare_source"]) == (92, 45.0, 250.0, "vendor")
+    assert (data["diameter_mm"], data["rfid"], data["low_stock"]) == (1.75, False, True)
+    assert "spoolman_url" not in data  # a simulated Spoolman has no pages to link to
+    assert station.store.spool is None and station.store.activity == [] and station.cues.played == []
+    missing = await act(station, "spool_info", spool_id=999)
+    assert missing["code"] == "not_found" and station.store.spool is None
+
+
+def test_the_spool_cards_link_reaches_a_local_spoolman_from_the_lan(tmp_path: Path) -> None:
+    station = Station(sim_config(tmp_path, spoolman_web_url="http://127.0.0.1:7912"))
+    station.lan_address = lambda: "192.0.2.15"
+    assert station._spool_link(97) == "http://192.0.2.15:7912/spool/show/97"
+    station.lan_address = lambda: None
+    assert station._spool_link(97) is None
+    remote = Station(sim_config(tmp_path, spoolman_web_url="https://spoolman.example/sm"))
+    remote.lan_address = lambda: None
+    assert remote._spool_link(5) == "https://spoolman.example/sm/spool/show/5"
+    assert Station(sim_config(tmp_path))._spool_link(5) is None
+
+
+async def test_full_spool_sets_the_empty_spool_weight_and_resets_used(station: Station) -> None:
+    await set_scale(station, 1210.0)
+    asked = await act(station, "full_spool", spool_id=92)
+    assert asked["code"] == "needs_confirm"
+    assert asked["message"] == "Spoolman has 955 g used on spool 92; saving it as full sets that to 0 g."
+    assert asked["data"] == {"spool_id": 92, "gross_g": 1210.0, "net_g": 1000.0, "tare_g": 210.0, "used_g": 955.0}
+    assert sim_spool(station, 92)["spool_weight"] is None
+    result = await act(station, "full_spool", spool_id=92, confirm=True)
+    assert result["ok"] and result["message"] == (
+        "Spool 92: empty spool 210 g (1210 g full less 1000 g of filament); 955 g used reset to 0 g; "
+        "also the filament's default")
+    spool = sim_spool(station, 92)
+    assert (spool["spool_weight"], spool["used_weight"], spool["remaining_weight"]) == (210.0, 0.0, 1000.0)
+    assert spool["filament"]["spool_weight"] == 210.0
+    assert station.store.spool is None and station.cues.played[-2:] == ["weigh", "success"]
+    assert station.store.activity[0]["action"] == "full_spool" and station.store.activity[0]["undoable"]
+    await act(station, "undo", activity_id=result["activity_id"])
+    spool = sim_spool(station, 92)
+    assert (spool["spool_weight"], spool["used_weight"], spool["filament"]["spool_weight"]) == (None, 955.0, None)
+
+
+async def test_full_spool_checks_the_spool_is_full(station: Station) -> None:
+    sim_spool(station, 90)["used_weight"] = 0.0
+    await set_scale(station, 950.0)
+    short = await act(station, "full_spool", spool_id=90)
+    assert short["code"] == "not_full" and short["message"] == (
+        "Scale reads 950 g, less than the 1000 g of filament spool 90 holds when full")
+    await set_scale(station, 1700.0)
+    heavy = await act(station, "full_spool", spool_id=90)
+    assert heavy["code"] == "needs_confirm" and "An empty spool of 700 g is unusual" in heavy["message"]
+    await set_scale(station, 1185.0)
+    result = await act(station, "full_spool", spool_id=90)
+    assert result["message"] == "Spool 90: empty spool 185 g (1185 g full less 1000 g of filament)"
+    assert sim_spool(station, 90)["spool_weight"] == 185.0
+    assert sim_spool(station, 90)["filament"]["spool_weight"] == 180.0
+    assert (await act(station, "full_spool", spool_id=100))["code"] == "invalid_args"
+    assert station.store.activity[0]["id"] == result["activity_id"]
+
+
+async def test_archive_spool_asks_when_it_is_in_use_and_undo_restores(station: Station) -> None:
+    result = await act(station, "archive_spool", spool_id=99)
+    assert result["ok"] and result["message"] == "Spool 99: archived" and sim_spool(station, 99)["archived"] is True
+    assert (await act(station, "archive_spool", spool_id=99))["message"] == "Spool 99 is already archived"
+    await act(station, "undo", activity_id=result["activity_id"])
+    assert sim_spool(station, 99)["archived"] is False
+    asked = await act(station, "archive_spool", spool_id=84)
+    assert asked["code"] == "needs_confirm" and asked["data"]["places"] == ["Kestrel lane1"]
+    assert sim_spool(station, 84)["archived"] is False
+    assert (await act(station, "archive_spool", spool_id=84, confirm=True))["ok"]
+    assert sim_spool(station, 84)["archived"] is True
+    back = await act(station, "archive_spool", spool_id=60, archived=False)
+    assert back["message"] == "Spool 60: unarchived" and sim_spool(station, 60)["archived"] is False
+    assert (await act(station, "archive_spool", spool_id=60, archived="no"))["code"] == "invalid_args"
 
 
 async def test_clear_spool_deselects_and_resets_scale_check(station: Station) -> None:

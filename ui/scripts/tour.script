@@ -163,3 +163,12 @@ shot 25-blank
 idle wake
 wait 300
 shot 26-woken
+# A lane tile's spool popover, then its spool card (More...), closed with x.
+tap 140 268
+wait 600
+shot 27-spool-popover
+tap 255 358
+wait 600
+shot 28-spool-card
+tap 711 51
+wait 300

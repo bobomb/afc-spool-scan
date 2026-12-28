@@ -101,6 +101,12 @@ void TargetCard::build_tiles(std::size_t count)
         lv_obj_set_style_radius(tile->low, 6, 0);
         lv_obj_set_style_pad_hor(tile->low, 4, 0);
         lv_obj_set_style_outline_width(tile->low, 1, 0);
+        ui::on_click(tile->root, [this, i] {
+            if (static_cast<std::size_t>(i) >= lanes_.size()) return;
+            lv_area_t area;
+            lv_obj_get_coords(tiles_[static_cast<std::size_t>(i)]->root, &area);
+            app_.open_spool_popover(key_, lanes_[static_cast<std::size_t>(i)], area);
+        });
         tiles_.push_back(std::move(tile));
     }
 }
@@ -139,6 +145,8 @@ void TargetCard::update(const Printer& printer, bool online)
         lv_obj_set_style_text_color(footer_, theme.muted(), 0);
     }
 
+    lanes_.clear();
+    for (const Lane& lane : printer.lanes) lanes_.push_back(lane.lane);
     if (tiles_.size() != printer.lanes.size()) {
         build_tiles(printer.lanes.size());
     }
@@ -184,6 +192,30 @@ void TargetCard::update(const Printer& printer, bool online)
         lv_obj_set_style_outline_color(tile.low, mark, 0);
         ui::set_hidden(tile.low, !(lane.spool_id && lane.low_stock));
     }
+}
+
+std::optional<TileHit> TargetCard::tile_at(const lv_point_t& point) const
+{
+    for (std::size_t i = 0; i < tiles_.size() && i < lanes_.size(); ++i) {
+        lv_area_t area;
+        lv_obj_get_coords(tiles_[i]->root, &area);
+        if (point.x >= area.x1 && point.x <= area.x2 && point.y >= area.y1 && point.y <= area.y2) {
+            return TileHit{key_, lanes_[i], area};
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<TileHit> TargetCard::tile_named(const std::string& printer, const std::string& lane) const
+{
+    if (printer != key_) return std::nullopt;
+    for (std::size_t i = 0; i < tiles_.size() && i < lanes_.size(); ++i) {
+        if (lanes_[i] != lane) continue;
+        lv_area_t area;
+        lv_obj_get_coords(tiles_[i]->root, &area);
+        return TileHit{key_, lanes_[i], area};
+    }
+    return std::nullopt;
 }
 
 }  // namespace station

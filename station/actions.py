@@ -24,7 +24,7 @@ from .rules import (
 )
 from .scale.source import ScaleReading, ScaleSource
 from .settings import Settings, SettingsError
-from .spoolman import SpoolmanClient, SpoolmanError, SpoolNotFound, spool_info_from_api
+from .spoolman import SpoolmanClient, SpoolmanError, SpoolNotFound, spool_details, spool_info_from_api
 from .state import DEFAULT_SCAN_ACTION, SCAN_ACTIONS, Prompt, SpoolInfo, Store
 
 log = logging.getLogger(__name__)
@@ -38,8 +38,12 @@ UNDO_LABELS = {
     "clear_pending": "clear pending",
     "sleep": "sleep clear",
     "spool_loaded": "automatic load",
+    "full_spool": "full spool weighing",
+    "archive_spool": "archive",
 }
 SCAN_ACTION_LABELS = {"weigh_load": "Weigh + Load", "weigh": "Weigh", "load": "Load"}
+# A full spool's empty spool weight outside this range asks first (likely not full, or the wrong spool).
+FULL_TARE_RANGE_G = (40.0, 500.0)
 
 
 class Cues(Protocol):
@@ -132,15 +136,20 @@ class Actions:
         self.sim = sim
         self.catalog = catalog
         self.scan_flow: Any | None = None
+        # The spool's page in Spoolman as another device reaches it (the spool card's QR code), if known.
+        self.spool_link: Callable[[int], str | None] | None = None
         self._lock = asyncio.Lock()
         self._handlers: dict[str, Callable[[dict[str, Any]], Awaitable[Outcome]]] = {
             "lookup": self.lookup,
+            "spool_info": self.spool_info,
             "weigh": self.weigh,
             "weigh_load": self.weigh_load,
             "load": self.load,
             "clear_pending": self.clear_pending,
             "assign_lane": self.assign_lane,
             "empty_spool": self.empty_spool,
+            "full_spool": self.full_spool,
+            "archive_spool": self.archive_spool,
             "undo": self.undo,
             "set_setting": self.set_setting,
             "set_scan_action": self.set_scan_action,
@@ -182,6 +191,20 @@ class Actions:
 
     def _publish_activity(self) -> None:
         self.store.set_activity(self.activity.public())
+
+    def _spool_changed(self, data: dict[str, Any]) -> None:
+        """A spool changed in Spoolman: refresh it where it is shown, without selecting it."""
+        if self.store.spool is not None and self.store.spool.id == data.get("id"):
+            self._publish_spool(data)
+        elif self.catalog is not None:
+            self.catalog.put(data)
+
+    def _places(self, spool_id: int) -> list[str]:
+        """Where the station sees a spool: lanes holding it and printers that have it as next spool."""
+        places = [f"{p.label} {lane.lane}" for p in self.store.printers.values() for lane in p.lanes
+                  if lane.spool_id == spool_id]
+        places += [f"next spool on {p.label}" for p in self.store.printers.values() if p.pending_spool == spool_id]
+        return places
 
     def _record(self, action: str, spool_id: int | None, step: StepResult) -> str:
         entry = self.activity.add(
@@ -347,6 +370,18 @@ class Actions:
         vendor = (filament.get("vendor") or {}).get("name")
         name = " ".join(part for part in (vendor, filament.get("name")) if part)
         return Outcome(True, f"Spool {spool_id}: {name or 'found'}")
+
+    async def spool_info(self, args: dict[str, Any]) -> Outcome:
+        """A spool's Spoolman details for the spool popover and card; it doesn't become the selected spool."""
+        spool_id = _spool_id(args)
+        data = await self._fetch_spool(spool_id, publish=False)
+        self._spool_changed(data)
+        details = spool_details(data, self.settings["low_stock_g"])
+        link = self.spool_link(spool_id) if self.spool_link is not None else None
+        if link:
+            details["spoolman_url"] = link
+        name = " ".join(part for part in (details.get("vendor"), details.get("name")) if part)
+        return Outcome(True, f"Spool {spool_id}: {name or 'found'}", data=details)
 
     async def weigh(self, args: dict[str, Any], *, source: str = "ui") -> Outcome:
         """Weigh and save. From a scan nobody reads the reply: a suspicious weight is asked on screen and
@@ -603,13 +638,121 @@ class Actions:
             return Outcome(step.ok, f"Spool {spool_id}: {step.message}", code=step.code, activity_id=activity_id,
                            dry_run=step.dry_run)
 
+    async def full_spool(self, args: dict[str, Any]) -> Outcome:
+        """A full, unused spool on the scale: its empty spool weight is the scale minus the filament it holds when
+        full (Spoolman's initial weight), and nothing of it is used. The filament's default empty spool weight is
+        set too when it has none."""
+        spool_id = _spool_id(args)
+        confirm = _bool(args, "confirm")
+        async with self._lock:
+            try:
+                grams = await self._stable_weight(self.config.scale_minimum_g)
+                data = await self._fetch_spool(spool_id, publish=False)
+                info = spool_info_from_api(data, self.settings["low_stock_g"])
+                net = info.initial_weight_g
+                if net is None or net <= 0:
+                    raise ActionError("invalid_args", f"Spoolman has no filament weight for spool {spool_id}; "
+                                                      "set its initial weight there first")
+                tare = round(grams - net, 1)
+                if tare <= 0:
+                    raise ActionError("not_full", f"Scale reads {fmt_g(grams)} g, less than the {fmt_g(net)} g of "
+                                                  f"filament spool {spool_id} holds when full")
+                used = info.used_weight_g or 0.0
+                warnings = []
+                if used >= 1:
+                    warnings.append(f"Spoolman has {fmt_g(used)} g used on spool {spool_id}; saving it as full "
+                                    "sets that to 0 g.")
+                low, high = FULL_TARE_RANGE_G
+                if not low <= tare <= high:
+                    warnings.append(f"An empty spool of {fmt_g(tare)} g is unusual; is the spool full and alone on "
+                                    "the scale?")
+                if warnings and not confirm:
+                    raise ActionError("needs_confirm", " ".join(warnings), {
+                        "spool_id": spool_id, "gross_g": grams, "net_g": net, "tare_g": tare, "used_g": used,
+                    })
+                try:
+                    result = await self.spoolman.patch(spool_id, {"spool_weight": tare, "used_weight": 0})
+                except SpoolmanError as error:
+                    raise ActionError("spoolman_error", f"Empty spool weight not saved: {error}") from error
+            except ActionError as error:
+                self._fail(error)
+                if error.code == "spoolman_error":
+                    self._record("full_spool", spool_id, StepResult(error.message, ok=False, code=error.code))
+                raise
+            how = f"{fmt_g(grams)} g full less {fmt_g(net)} g of filament"
+            if result.dry_run:
+                step = StepResult(f"Dry run: would save {fmt_g(tare)} g as empty spool weight ({how})", dry_run=True)
+            else:
+                if result.spool is not None:
+                    self._spool_changed(result.spool)
+                previous = {key: data.get(key) for key in ("spool_weight", "used_weight")}
+                undo = [UndoStep(kind="spool_patch", spool_id=spool_id, fields=previous)]
+                message = f"empty spool {fmt_g(tare)} g ({how})"
+                if used >= 1:
+                    message += f"; {fmt_g(used)} g used reset to 0 g"
+                filament = data.get("filament") or {}
+                filament_id = filament.get("id") if isinstance(filament.get("id"), int) else None
+                if filament_id is not None and filament.get("spool_weight") is None:
+                    try:
+                        await self.spoolman.patch_filament(filament_id, {"spool_weight": tare})
+                    except SpoolmanError as error:
+                        message += f"; filament default not set: {error}"
+                    else:
+                        undo.append(UndoStep(kind="filament_patch", filament_id=filament_id,
+                                             fields={"spool_weight": None}))
+                        message += "; also the filament's default"
+                step = StepResult(message, undo=undo)
+            if not step.dry_run:
+                self.cues.play("weigh")
+            self.cues.play("success")
+            activity_id = self._record("full_spool", spool_id, step)
+            return Outcome(True, f"Spool {spool_id}: {step.message}", activity_id=activity_id, dry_run=step.dry_run)
+
+    async def archive_spool(self, args: dict[str, Any]) -> Outcome:
+        """Archive a spool in Spoolman (`archived: false` takes it out of the archive). A spool still in a lane or
+        set as next spool asks first."""
+        spool_id = _spool_id(args)
+        confirm = _bool(args, "confirm")
+        archived = args.get("archived", True)
+        if not isinstance(archived, bool):
+            raise ActionError("invalid_args", "archived must be true or false")
+        verb = "archived" if archived else "unarchived"
+        async with self._lock:
+            try:
+                data = await self._fetch_spool(spool_id, publish=False)
+                if bool(data.get("archived")) == archived:
+                    return Outcome(True, f"Spool {spool_id} is already {'archived' if archived else 'not archived'}")
+                places = self._places(spool_id) if archived else []
+                if places and not confirm:
+                    raise ActionError("needs_confirm", f"Spool {spool_id} is in {_join(places)}. Archive it anyway?",
+                                      {"spool_id": spool_id, "places": places})
+                try:
+                    result = await self.spoolman.patch(spool_id, {"archived": archived})
+                except SpoolmanError as error:
+                    raise ActionError("spoolman_error", f"Spool not {verb}: {error}") from error
+            except ActionError as error:
+                self._fail(error)
+                if error.code == "spoolman_error":
+                    self._record("archive_spool", spool_id, StepResult(error.message, ok=False, code=error.code))
+                raise
+            if result.dry_run:
+                step = StepResult(f"Dry run: would mark it {verb}", dry_run=True)
+            else:
+                if result.spool is not None:
+                    self._spool_changed(result.spool)
+                step = StepResult(verb, undo=[UndoStep(kind="spool_patch", spool_id=spool_id,
+                                                       fields={"archived": bool(data.get("archived"))})])
+            self.cues.play("success")
+            activity_id = self._record("archive_spool", spool_id, step)
+            return Outcome(True, f"Spool {spool_id}: {step.message}", activity_id=activity_id, dry_run=step.dry_run)
+
     async def _apply_undo(self, step: UndoStep) -> bool:
         """Apply one inverse step; returns True when it was only a dry run."""
         if step.kind == "spool_patch":
             assert step.spool_id is not None
             result = await self.spoolman.patch(step.spool_id, dict(step.fields or {}))
-            if result.spool is not None and self.store.spool is not None and self.store.spool.id == step.spool_id:
-                self._publish_spool(result.spool)
+            if result.spool is not None:
+                self._spool_changed(result.spool)
             return result.dry_run
         if step.kind == "filament_patch":
             assert step.filament_id is not None

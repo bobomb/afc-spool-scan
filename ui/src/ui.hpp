@@ -74,6 +74,13 @@ struct BannerMessage {
     std::string activity_id;
 };
 
+// A lane tile on the station screen under a point, in screen coordinates.
+struct TileHit {
+    std::string printer;
+    std::string lane;
+    lv_area_t area{};
+};
+
 // Navigation (Station, Printers, Log, Settings) and the one-line connection summary.
 class SideRail {
 public:
@@ -120,13 +127,15 @@ private:
 };
 
 // A printer on the station screen: status, next spool and lanes as filled tiles. Load always
-// sets the next spool on every printer, so the card is display only.
+// sets the next spool on every printer, so there is no target to pick; a tile opens the spool popover.
 class TargetCard {
 public:
     TargetCard(App& app, lv_obj_t* parent, int x, int y, int w, int h);
     void update(const Printer& printer, bool online);
     // Owner deletes this before destroying the card: its click handler and tile gradients point into it.
     lv_obj_t* root() const { return root_; }
+    std::optional<TileHit> tile_at(const lv_point_t& point) const;
+    std::optional<TileHit> tile_named(const std::string& printer, const std::string& lane) const;
 
 private:
     struct LaneTile {
@@ -143,6 +152,7 @@ private:
 
     App& app_;
     std::string key_;
+    std::vector<std::string> lanes_;
     int width_ = 0;
     // Tile height; the tile content keeps its size and is centred in it.
     int tile_h_ = 0;
@@ -163,6 +173,8 @@ public:
     void update(const Printer& printer, bool online);
     // Owner deletes this before destroying the card: tile gradients point into it.
     lv_obj_t* root() const { return root_; }
+    std::optional<TileHit> tile_at(const lv_point_t& point) const;
+    std::optional<TileHit> tile_named(const std::string& printer, const std::string& lane) const;
 
 private:
     struct Tile {
@@ -180,6 +192,8 @@ private:
     void build_tiles(std::size_t count);
 
     App& app_;
+    std::string key_;
+    std::vector<std::string> lanes_;
     int width_ = 0;
     int height_ = 0;
     lv_obj_t* root_ = nullptr;
@@ -341,6 +355,74 @@ private:
     lv_obj_t* detail_ = nullptr;
 };
 
+// A tapped lane tile's spool beside the tile: what is in it, how much is left, where, print temperatures and
+// when it was last used, with More... (the spool card) and Select. An empty or untagged lane shows the lane
+// only. A tap outside closes it, a tap on another tile moves it there.
+class SpoolPopover {
+public:
+    explicit SpoolPopover(App& app) : app_(app) {}
+    void show(const std::string& printer, const std::string& lane, const lv_area_t& tile);
+    void close();
+    bool open() const { return catcher_ != nullptr; }
+    bool shows(const std::string& printer, const std::string& lane) const;
+    // Spoolman's details (spool_info), or why they are missing.
+    void set_details(const SpoolInfo& details);
+    void set_error(const std::string& message);
+    // Re-renders with the latest grams; closes when the lane no longer holds the spool.
+    void refresh(const State& state);
+    int spool_id() const { return spool_id_; }
+    const std::optional<SpoolInfo>& details() const { return details_; }
+
+private:
+    // What the popover shows; it is rebuilt only when this changes, so a printer update never cancels a press.
+    std::string render_key() const;
+    void render();
+    void place(int width, int height);
+
+    App& app_;
+    lv_obj_t* catcher_ = nullptr;
+    lv_obj_t* card_ = nullptr;
+    lv_obj_t* arrow_ = nullptr;
+    lv_obj_t* highlight_ = nullptr;
+    std::string printer_;
+    std::string lane_;
+    lv_area_t tile_{};
+    int spool_id_ = 0;
+    std::optional<SpoolInfo> details_;
+    std::string error_;
+    std::string rendered_;
+    lv_grad_dsc_t grad_{};
+};
+
+// Everything Spoolman knows about a spool, a QR code to open it in Spoolman, and spool operations: Weigh full
+// spool, Archive, Assign to lane and Select. Opened from the popover's More..., the top box's spool tile or the
+// More menu.
+class SpoolCard {
+public:
+    explicit SpoolCard(App& app) : app_(app) {}
+    void show(int spool_id, const std::optional<SpoolInfo>& known);
+    void close();
+    bool open() const { return dimmer_ != nullptr; }
+    void set_details(const SpoolInfo& details);
+    void set_error(const std::string& message);
+    void refresh(const State& state);
+    int spool_id() const { return spool_id_; }
+    const std::optional<SpoolInfo>& details() const { return details_; }
+
+private:
+    std::string render_key() const;
+    void render();
+
+    App& app_;
+    lv_obj_t* dimmer_ = nullptr;
+    lv_obj_t* dialog_ = nullptr;
+    int spool_id_ = 0;
+    std::optional<SpoolInfo> details_;
+    std::string error_;
+    std::string rendered_;
+    lv_grad_dsc_t grad_{};
+};
+
 class StatusOverlay {
 public:
     explicit StatusOverlay(App& app) : app_(app) {}
@@ -360,6 +442,9 @@ public:
     MainScreen(App& app, lv_obj_t* parent);
     void update(const State& state, std::uint32_t topics, bool online);
     lv_obj_t* root() const { return root_; }
+    // The lane tile under a point (the spool popover's taps), or the tile of a lane.
+    std::optional<TileHit> tile_at(const lv_point_t& point) const;
+    std::optional<TileHit> tile_of(const std::string& printer, const std::string& lane) const;
 
 private:
     App& app_;

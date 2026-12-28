@@ -4,14 +4,13 @@ background."""
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from .spoolman import SpoolmanClient, SpoolmanError, SpoolNotFound, spool_colors
+from .spoolman import SpoolmanClient, SpoolmanError, SpoolNotFound, spool_colors, spool_tag
 
 log = logging.getLogger(__name__)
 
@@ -46,18 +45,6 @@ def filament_mismatch(tool_mm: float | None, spool_mm: float | None) -> bool:
 
 def fmt_mm(value: float) -> str:
     return f"{value:g} mm"
-
-
-def spool_tag(data: dict[str, Any]) -> str | None:
-    """Spoolman keeps extra fields JSON-encoded, so the tag is a quoted string."""
-    raw = (data.get("extra") or {}).get("tag")
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    try:
-        value = json.loads(raw)
-    except ValueError:
-        value = raw
-    return value.strip().upper() or None if isinstance(value, str) else None
 
 
 def meta_from_api(data: dict[str, Any]) -> SpoolMeta:

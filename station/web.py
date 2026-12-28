@@ -9,17 +9,16 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from aiohttp import WSCloseCode, WSMsgType, web
-from yarl import URL
 
 from .ipc import PROTOCOL
 from .settings import DEFAULTS as SETTING_DEFAULTS
-from .spoolman import SpoolmanError, SpoolNotFound, spool_info_from_api
+from .spoolman import SpoolmanError, SpoolNotFound, spool_details, spoolman_spool_url
 from .state import Store
 
 log = logging.getLogger(__name__)
@@ -32,7 +31,6 @@ SHUTDOWN_TIMEOUT_S = 5.0
 # Spool details for the popover: hovering a spool again within this reuses the last answer.
 SPOOL_TTL_S = 30.0
 SPOOL_CACHE_MAX = 200
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "0.0.0.0", "::"})
 HEADERS = {
     "Content-Security-Policy": "default-src 'self'; connect-src 'self'; img-src 'self' data:; "
                                "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
@@ -53,49 +51,6 @@ def same_origin(request: web.Request) -> bool:
 
 
 SpoolLookup = Callable[[int], Awaitable[dict[str, Any]]]
-
-
-def spoolman_pages(api_url: str) -> str:
-    """Spoolman serves its web pages where its API lives, without /api/v1."""
-    url = api_url.rstrip("/")
-    return url[: -len("/api/v1")] if url.endswith("/api/v1") else url
-
-
-def spoolman_spool_url(pages: str, spool_id: int, viewer_host: str | None) -> str | None:
-    """The spool's page in Spoolman. Spoolman on the station itself (127.0.0.1) is reached through the host name
-    the viewer opened this page with."""
-    try:
-        url = URL(pages)
-        if url.host in LOOPBACK_HOSTS and viewer_host:
-            url = url.with_host(viewer_host)
-        return str(url / "spool" / "show" / str(spool_id))
-    except (TypeError, ValueError):
-        return None
-
-
-def _number(value: Any) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
-def _text(value: Any) -> str | None:
-    return (value.strip() or None) if isinstance(value, str) else None
-
-
-def spool_details(data: dict[str, Any], low_stock_g: float) -> dict[str, Any]:
-    """What the spool popover shows: the station's spool fields plus Spoolman fields the station doesn't keep."""
-    filament = data.get("filament") or {}
-    details = asdict(spool_info_from_api(data, low_stock_g))
-    del details["message"]
-    details.update(
-        diameter_mm=_number(filament.get("diameter")),
-        extruder_temp=_number(filament.get("settings_extruder_temp")),
-        bed_temp=_number(filament.get("settings_bed_temp")),
-        lot_nr=_text(data.get("lot_nr")),
-        comment=_text(data.get("comment")),
-        first_used=_text(data.get("first_used")),
-        registered=_text(data.get("registered")),
-    )
-    return details
 
 
 def _viewer_host(request: web.Request) -> str | None:

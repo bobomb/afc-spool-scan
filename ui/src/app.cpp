@@ -40,6 +40,8 @@ App::App(Platform& platform, Options options) : platform_(platform), options_(st
     status_ = std::make_unique<StatusOverlay>(*this);
     keypad_ = std::make_unique<KeypadSheet>(*this);
     more_ = std::make_unique<MoreMenu>(*this);
+    popover_ = std::make_unique<SpoolPopover>(*this);
+    card_ = std::make_unique<SpoolCard>(*this);
 }
 
 App::~App()
@@ -101,6 +103,7 @@ void App::destroy_ui()
     countdown_->close();
     keypad_->close();
     more_->close();
+    close_spool_views();
     status_->reset();
     rail_.reset();
     main_.reset();
@@ -210,6 +213,22 @@ void App::load_sample(const json& sample)
         keypad_->show();
     }
     refresh(topics | kTopicAll);
+    // {"spool_popover": {"printer", "lane", "details"}} and {"spool_card": {"details"}} open them as the service
+    // would answer spool_info.
+    if (sample.contains("spool_popover") && sample["spool_popover"].is_object()) {
+        const json& spec = sample["spool_popover"];
+        const auto hit = tile_of(spec.value("printer", ""), spec.value("lane", ""));
+        if (hit) {
+            popover_->show(hit->printer, hit->lane, hit->area);
+            const auto details = parse_spool(spec.value("details", json::object()));
+            if (details) popover_->set_details(*details);
+        }
+    }
+    if (sample.contains("spool_card") && sample["spool_card"].is_object()) {
+        if (const auto details = parse_spool(sample["spool_card"].value("details", json::object()))) {
+            card_->show(details->id, details);
+        }
+    }
 }
 
 void App::on_connection(bool connected)
@@ -293,6 +312,7 @@ void App::refresh(std::uint32_t topics)
     if ((topics & kTopicScan) && !s.scan.at.empty() && s.scan.at != last_scan_at_) {
         last_scan_at_ = s.scan.at;
         idle_->wake();
+        close_spool_views();
         if (s.scan.spool_id) {
             entry_.clear();
             close_keypad();
@@ -330,6 +350,10 @@ void App::refresh(std::uint32_t topics)
     }
     if (banner_) banner_->refresh(s);
     if (topics & kTopicPrinters) assign_->refresh(s);
+    if (topics & (kTopicPrinters | kTopicSpool)) {
+        popover_->refresh(s);
+        card_->refresh(s);
+    }
     countdown_->update(s, is_online);
 
     std::string offline_text;
@@ -345,6 +369,7 @@ void App::refresh(std::uint32_t topics)
         confirm_->close();
         assign_->close();
         more_->close();
+        close_spool_views();
     }
     keypad_->update(entry_);
     sync_prompt();
@@ -385,6 +410,7 @@ void App::sync_prompt()
 
 void App::show(ScreenId screen)
 {
+    if (screen != screen_) close_spool_views();
     screen_ = screen;
     if (!main_) return;
     more_->close();
@@ -470,6 +496,7 @@ std::optional<int> App::spool_id() const
 void App::open_keypad()
 {
     more_->close();
+    close_spool_views();
     keypad_->show();
     keypad_->update(entry_);
 }
@@ -490,6 +517,7 @@ void App::on_sleep()
 {
     close_keypad();
     more_->close();
+    close_spool_views();
     assign_->close();
     confirm_->close();
     show(ScreenId::Main);
@@ -682,6 +710,160 @@ void App::open_assign(std::string printer, std::string lane)
 {
     const auto id = spool_id();
     assign_->show(id.value_or(0), printer, lane);
+}
+
+void App::close_spool_views()
+{
+    if (popover_) popover_->close();
+    if (card_) card_->close();
+}
+
+std::optional<TileHit> App::tile_of(const std::string& printer, const std::string& lane) const
+{
+    return main_ ? main_->tile_of(printer, lane) : std::nullopt;
+}
+
+void App::open_spool_popover(const std::string& printer, const std::string& lane, const lv_area_t& tile)
+{
+    if (!online() && !sample_mode_) return;
+    more_->close();
+    card_->close();
+    popover_->show(printer, lane, tile);
+    if (popover_->spool_id() > 0) fetch_spool_info(popover_->spool_id());
+}
+
+void App::popover_tap(const lv_point_t& point)
+{
+    const auto hit = main_ ? main_->tile_at(point) : std::nullopt;
+    if (!hit || popover_->shows(hit->printer, hit->lane)) {
+        popover_->close();
+        return;
+    }
+    open_spool_popover(hit->printer, hit->lane, hit->area);
+}
+
+void App::open_spool_card(int spool_id)
+{
+    if (spool_id <= 0) return;
+    more_->close();
+    std::optional<SpoolInfo> known;
+    if (popover_->open() && popover_->spool_id() == spool_id) known = popover_->details();
+    popover_->close();
+    card_->show(spool_id, known);
+    if (!known) fetch_spool_info(spool_id);
+}
+
+void App::fetch_spool_info(int spool_id)
+{
+    if (sample_mode_) return;
+    request("spool_info", {{"spool_id", spool_id}}, [this, spool_id](const Result& result) {
+        std::optional<SpoolInfo> details = result.ok ? parse_spool(result.data) : std::nullopt;
+        if (popover_->open() && popover_->spool_id() == spool_id) {
+            if (details) popover_->set_details(*details);
+            else popover_->set_error(result.message.empty() ? "Spoolman details unavailable" : result.message);
+        }
+        if (card_->open() && card_->spool_id() == spool_id) {
+            if (details) card_->set_details(*details);
+            else card_->set_error(result.message.empty() ? "Spoolman details unavailable" : result.message);
+        }
+    });
+}
+
+void App::select_spool(int spool_id)
+{
+    close_spool_views();
+    banner({BannerMessage::Kind::Info, "Selecting spool #" + std::to_string(spool_id) + "...", ""});
+    request("lookup", {{"spool_id", spool_id}});
+}
+
+void App::assign_spool(int spool_id, const std::string& printer, const std::string& lane)
+{
+    close_spool_views();
+    assign_->show(spool_id, printer, lane);
+}
+
+void App::weigh_full_spool(int spool_id)
+{
+    const State& s = state();
+    std::optional<SpoolInfo> details = card_->spool_id() == spool_id ? card_->details() : std::nullopt;
+    ConfirmDialog::Spec spec;
+    spec.key = "full:" + std::to_string(spool_id);
+    spec.title = "Weigh spool #" + std::to_string(spool_id) + " as full?";
+    spec.message = "Put the full, unused spool alone on the scale. Its empty spool weight becomes the scale reading "
+                   "less the filament it holds when full, and nothing of it counts as used.";
+    const bool weighed = s.scale.present && s.scale.grams && *s.scale.grams > 0;
+    spec.rows = {{"Scale now", weighed ? fmt_grams(*s.scale.grams, 1) + "  (" + scale_status_label(s.scale.status) + ")"
+                                       : std::string("--")}};
+    if (details && details->initial_weight_g) {
+        spec.rows.emplace_back("Filament when full", fmt_grams(details->initial_weight_g));
+        if (weighed) spec.rows.emplace_back("New empty spool", fmt_grams(*s.scale.grams - *details->initial_weight_g));
+    }
+    if (details) {
+        spec.rows.emplace_back("Current empty spool", details->spool_weight_g ? fmt_grams(details->spool_weight_g)
+                                                                          : std::string("unknown"));
+    }
+    spec.confirm_text = "Save empty spool";
+    spec.on_confirm = [this, spool_id] { send_full_spool(spool_id, false); };
+    confirm_->show(std::move(spec));
+}
+
+void App::send_full_spool(int spool_id, bool confirm)
+{
+    banner({BannerMessage::Kind::Info, "Weighing spool #" + std::to_string(spool_id) + " as full...", ""});
+    request("full_spool", {{"spool_id", spool_id}, {"confirm", confirm}}, [this, spool_id](const Result& result) {
+        if (result.code != "needs_confirm") {
+            show_result(result);
+            if (result.ok && card_->open() && card_->spool_id() == spool_id) fetch_spool_info(spool_id);
+            return;
+        }
+        ConfirmDialog::Spec again;
+        again.key = "full-confirm:" + std::to_string(spool_id);
+        again.title = "Save spool #" + std::to_string(spool_id) + " as full anyway?";
+        again.message = result.message;
+        again.rows = {{"Scale", fmt_optional(result.data, "gross_g")},
+                      {"Filament when full", fmt_optional(result.data, "net_g")},
+                      {"New empty spool", fmt_optional(result.data, "tare_g")},
+                      {"Used now", fmt_optional(result.data, "used_g")}};
+        again.confirm_text = "Save anyway";
+        again.on_confirm = [this, spool_id] { send_full_spool(spool_id, true); };
+        again.on_cancel = [this] { banner({BannerMessage::Kind::Info, "Not saved", ""}); };
+        confirm_->show(std::move(again));
+        banner({BannerMessage::Kind::Warn, result.message, ""});
+    });
+}
+
+void App::archive_spool(int spool_id, bool archived)
+{
+    if (!archived) {
+        send_archive(spool_id, false, true);
+        return;
+    }
+    ConfirmDialog::Spec spec;
+    spec.key = "archive:" + std::to_string(spool_id);
+    spec.title = "Archive spool #" + std::to_string(spool_id) + "?";
+    spec.message = "Spoolman keeps archived spools out of its lists. You can undo this from the Log.";
+    std::vector<std::string> in;
+    for (const SpoolPlace& place : spool_lanes(state(), spool_id)) in.push_back(place_text(place));
+    for (const std::string& printer : spool_armed(state(), spool_id)) in.push_back("next spool on " + printer);
+    if (!in.empty()) spec.rows.emplace_back("Still in", join(in, ", "));
+    spec.confirm_text = "Archive";
+    spec.danger = true;
+    spec.on_confirm = [this, spool_id] { send_archive(spool_id, true, true); };
+    confirm_->show(std::move(spec));
+}
+
+void App::send_archive(int spool_id, bool archived, bool confirm)
+{
+    request("archive_spool", {{"spool_id", spool_id}, {"archived", archived}, {"confirm", confirm}},
+            [this, spool_id, archived](const Result& result) {
+                show_result(result);
+                if (!result.ok) return;
+                if (archived) {
+                    close_spool_views();
+                } else if (card_->open() && card_->spool_id() == spool_id) {
+                    fetch_spool_info(spool_id);
+                }
+            });
 }
 
 void App::assign(int spool_id, const std::string& printer, const std::string& lane)

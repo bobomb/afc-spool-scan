@@ -155,4 +155,28 @@ void MainScreen::update(const State& state, std::uint32_t topics, bool online)
     }
 }
 
+std::optional<TileHit> MainScreen::tile_at(const lv_point_t& point) const
+{
+    if (lv_obj_is_hidden(root_)) return std::nullopt;
+    for (const auto& card : cards_) {
+        if (auto hit = card->tile_at(point)) return hit;
+    }
+    for (const auto& card : compact_) {
+        if (auto hit = card->tile_at(point)) return hit;
+    }
+    return std::nullopt;
+}
+
+std::optional<TileHit> MainScreen::tile_of(const std::string& printer, const std::string& lane) const
+{
+    lv_obj_update_layout(root_);
+    for (const auto& card : cards_) {
+        if (auto hit = card->tile_named(printer, lane)) return hit;
+    }
+    for (const auto& card : compact_) {
+        if (auto hit = card->tile_named(printer, lane)) return hit;
+    }
+    return std::nullopt;
+}
+
 }  // namespace station

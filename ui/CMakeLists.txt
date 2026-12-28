@@ -102,6 +102,8 @@ set(STATION_UI_SOURCES
   src/widgets/result_banner.cpp
   src/widgets/side_rail.cpp
   src/widgets/spool_hero.cpp
+  src/widgets/spool_card.cpp
+  src/widgets/spool_popover.cpp
   src/widgets/status_overlay.cpp
   src/widgets/target_card.cpp
   src/widgets/ui_helpers.cpp

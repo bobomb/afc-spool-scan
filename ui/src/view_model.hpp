@@ -25,6 +25,34 @@ std::vector<std::uint32_t> parse_colors(const std::vector<std::string>& hexes);
 // Remaining share (0-100) of the selected spool when Spoolman knows its initial weight.
 std::optional<double> spool_remaining_pct(const SpoolInfo& spool);
 
+// A lane or AMS slot holding a spool, for the spool popover and card.
+struct SpoolPlace {
+    std::string printer_key;
+    std::string printer;
+    std::string lane;
+    std::string tool;
+    std::string nozzle;
+    std::string nozzle_detail;
+    bool in_tool = false;
+};
+// Lanes holding the spool, in printer order.
+std::vector<SpoolPlace> spool_lanes(const State& state, int spool_id);
+// Printers (by label) that have the spool as next spool.
+std::vector<std::string> spool_armed(const State& state, int spool_id);
+// "Kestrel lane2 * T1", with the short nozzle on a Bambu slot: "H3C 3H-5 * T5 0.6 HF".
+std::string place_text(const SpoolPlace& place);
+// "220 deg C * bed 60 deg C"; empty when Spoolman has neither.
+std::string print_temps(const SpoolInfo& spool);
+
+struct SpoolFact {
+    std::string label;
+    std::string value;
+    bool warn = false;
+};
+// The spool card's details in order of interest; facts Spoolman doesn't know are left out.
+std::vector<SpoolFact> spool_facts(const SpoolInfo& spool, const std::vector<SpoolPlace>& lanes,
+                                   const std::vector<std::string>& armed);
+
 struct HealthSummary {
     enum class Level { Ok, Note, Warn, Error };
     Level level = Level::Ok;
