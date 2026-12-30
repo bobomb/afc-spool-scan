@@ -534,7 +534,7 @@ the station sends it itself (`station/bambu_mqtt.py`):
   uses `LV_USE_OS LV_OS_WINDOWS` (required by `LV_USE_WINDOWS`).
 - Widgets are refreshed from the model by topic bitmask (no observer subjects
   were needed).
-- Fonts: Montserrat 12/14/16/18/22/28/48 (48 for scale digits); LVGL symbols
+- Fonts: Montserrat 12/14/16/18/22/28/48 (48 for filament weight); LVGL symbols
   for icons, plus `ui/src/fonts/station_icons_22.c` (the Font Awesome printer
   glyph, generated with `lv_font_conv`; regenerate command in its header).
   The built-in fonts are ASCII + U+00B0 + U+2022 + symbols only;
@@ -717,6 +717,12 @@ within a phase unless noted. Each task ends with tests/build passing.
   through both confirmations; popover toggle, archive and undo); sample
   screenshots of the popover above, beside and below a tile, an empty lane,
   and the card.*
+- [x] **F17** Filament-first station header (product plan §5.1, option C,
+  2026-12-30): show `scale.net_g` beside the gross reading and selected
+  spool's tare; distinguish the saved amount and show `scale.delta_g`
+  with the service's check. No changes to IPC or weighing rules.
+  *Tested in `test_view_model.cpp` and simulator snapshots, including
+  unknown tare, motion, below-tare readings, zero filament and warnings.*
 
 ### P — spoolpi deployment
 

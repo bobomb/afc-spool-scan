@@ -61,6 +61,50 @@ std::optional<double> spool_remaining_pct(const SpoolInfo& spool)
     return std::clamp(*spool.remaining_g / *spool.initial_weight_g * 100.0, 0.0, 100.0);
 }
 
+ScaleReadout scale_readout(const State& state, bool online)
+{
+    using Level = ScaleReadout::Level;
+    const ScaleState& scale = state.scale;
+    const bool selected = state.spool && state.spool->found;
+    ScaleReadout out;
+    if (selected) out.tare_g = state.spool->spool_weight_g;
+    if (!online || !scale.present) {
+        out.status = "Scale off";
+        return out;
+    }
+
+    out.gross_g = scale.grams;
+    if (scale.status == "zero" || (scale.stable && scale.grams && *scale.grams <= 0)) {
+        out.status = "Scale empty";
+    } else if (!scale.stable || !scale.grams || !selected) {
+        out.status = scale_status_label(scale.status);
+        if (scale.stable) out.level = Level::Ok;
+        else if (scale.status != "motion") out.level = Level::Warn;
+    } else if (!out.tare_g) {
+        out.status = "No tare in Spoolman";
+        out.level = Level::Warn;
+    } else if (scale.tare_g != out.tare_g || !scale.net_g) {
+        // Spool and scale updates arrive separately; don't reuse the previous spool's net.
+        out.status = "Waiting for scale";
+    } else if (*scale.net_g < 0) {
+        out.status = "Below empty spool weight";
+        out.level = Level::Warn;
+    } else {
+        out.filament_g = scale.net_g;
+        out.level = scale.check == "warn" ? Level::Warn : Level::Ok;
+        if (!scale.delta_g) {
+            out.status = "Ready";
+        } else if (*scale.delta_g == 0) {
+            out.status = "Matches Spoolman";
+        } else {
+            const double diff = std::abs(*scale.delta_g);
+            out.status = fmt_grams(diff, diff == std::trunc(diff) ? 0 : 1) +
+                         (*scale.delta_g < 0 ? " below saved" : " above saved");
+        }
+    }
+    return out;
+}
+
 namespace {
 const char* const kDot = " \xE2\x80\xA2 ";
 const char* const kDeg = "\xC2\xB0" "C";

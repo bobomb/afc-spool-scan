@@ -25,6 +25,16 @@ std::vector<std::uint32_t> parse_colors(const std::vector<std::string>& hexes);
 // Remaining share (0-100) of the selected spool when Spoolman knows its initial weight.
 std::optional<double> spool_remaining_pct(const SpoolInfo& spool);
 
+struct ScaleReadout {
+    enum class Level { Neutral, Ok, Warn };
+    std::optional<double> gross_g;
+    std::optional<double> tare_g;
+    std::optional<double> filament_g;
+    std::string status;
+    Level level = Level::Neutral;
+};
+ScaleReadout scale_readout(const State& state, bool online);
+
 // A lane or AMS slot holding a spool, for the spool popover and card.
 struct SpoolPlace {
     std::string printer_key;

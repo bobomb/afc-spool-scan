@@ -119,8 +119,9 @@ private:
     lv_obj_t* tags_ = nullptr;
     lv_obj_t* title_ = nullptr;
     lv_obj_t* line3_ = nullptr;
-    lv_obj_t* line4_ = nullptr;
-    lv_obj_t* weight_ = nullptr;
+    lv_obj_t* gross_ = nullptr;
+    lv_obj_t* tare_ = nullptr;
+    lv_obj_t* filament_ = nullptr;
     lv_obj_t* unit_ = nullptr;
     lv_obj_t* check_ = nullptr;
     lv_grad_dsc_t grad_{};

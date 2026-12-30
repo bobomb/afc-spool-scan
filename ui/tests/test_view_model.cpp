@@ -45,6 +45,69 @@ TEST_CASE("selected spool remaining percent")
     CHECK_FALSE(spool_remaining_pct(spool).has_value());
 }
 
+TEST_CASE("the scale shows measured filament separately from the amount saved in Spoolman")
+{
+    State state;
+    state.spool = parse_spool({{"id", 93}, {"remaining_g", 701}, {"spool_weight_g", 140}});
+    state.scale = parse_scale({{"present", true}, {"status", "stable"}, {"grams", 824}, {"tare_g", 140},
+                               {"net_g", 684}, {"delta_g", -17}, {"check", "ok"}});
+    auto reading = scale_readout(state, true);
+    CHECK(reading.gross_g == 824);
+    CHECK(reading.tare_g == 140);
+    CHECK(reading.filament_g == 684);
+    CHECK(reading.status == "17 g below saved");
+    CHECK(reading.level == ScaleReadout::Level::Ok);
+
+    state.scale = parse_scale({{"present", true}, {"status", "stable"}, {"grams", 941.5}, {"tare_g", 140},
+                               {"net_g", 801.5}, {"delta_g", 100.5}, {"check", "warn"}});
+    reading = scale_readout(state, true);
+    CHECK(reading.filament_g == 801.5);
+    CHECK(reading.status == "100.5 g above saved");
+    CHECK(reading.level == ScaleReadout::Level::Warn);
+
+    state.spool = parse_spool({{"id", 94}, {"spool_weight_g", 160}});
+    CHECK_FALSE(scale_readout(state, true).filament_g);
+    state.spool = parse_spool({{"id", 95}});
+    reading = scale_readout(state, true);
+    CHECK(reading.gross_g == 941.5);
+    CHECK_FALSE(reading.tare_g);
+    CHECK_FALSE(reading.filament_g);
+    CHECK(reading.status == "No tare in Spoolman");
+    state.spool.reset();
+    CHECK_FALSE(scale_readout(state, true).filament_g);
+}
+
+TEST_CASE("only a settled measurement can show filament, including a real zero")
+{
+    State state;
+    state.spool = parse_spool({{"id", 93}, {"spool_weight_g", 140}});
+    state.scale = parse_scale({{"present", true}, {"status", "motion"}, {"grams", 154}, {"tare_g", 140},
+                               {"net_g", 14}, {"check", "ok"}});
+    auto reading = scale_readout(state, true);
+    CHECK(reading.gross_g == 154);
+    CHECK_FALSE(reading.filament_g);
+    CHECK(reading.status == "Settling");
+
+    state.scale = parse_scale({{"present", true}, {"status", "stable"}, {"grams", 140}, {"tare_g", 140},
+                               {"net_g", 0}, {"delta_g", 0}, {"check", "ok"}});
+    reading = scale_readout(state, true);
+    CHECK(reading.filament_g == 0);
+    CHECK(reading.status == "Matches Spoolman");
+    CHECK_FALSE(scale_readout(state, false).filament_g);
+    CHECK_FALSE(scale_readout(state, false).gross_g);
+
+    state.scale.grams = 124;
+    state.scale.net_g = -16;
+    reading = scale_readout(state, true);
+    CHECK_FALSE(reading.filament_g);
+    CHECK(reading.level == ScaleReadout::Level::Warn);
+    state.scale = parse_scale({{"present", true}, {"status", "zero"}, {"grams", 0}});
+    reading = scale_readout(state, true);
+    CHECK_FALSE(reading.filament_g);
+    CHECK(reading.tare_g == 140);
+    CHECK(reading.status == "Scale empty");
+}
+
 namespace {
 
 State spool_places_state()

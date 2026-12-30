@@ -1,3 +1,5 @@
+#include <cmath>
+
 #include "app.hpp"
 #include "format.hpp"
 #include "ui.hpp"
@@ -9,8 +11,10 @@ namespace {
 constexpr int kTile = 104;
 constexpr int kRing = 80;
 constexpr int kTextX = 130;
-constexpr int kDividerX = 504;
-constexpr int kScaleX = 522;
+constexpr int kDividerX = 376;
+constexpr int kScaleX = kDividerX + 18;
+constexpr int kFilamentDividerX = 504;
+constexpr int kFilamentX = kFilamentDividerX + 16;
 
 lv_obj_t* make_pill(lv_obj_t* parent, Theme& theme)
 {
@@ -68,7 +72,7 @@ SpoolHero::SpoolHero(App& app, lv_obj_t* parent, int x, int y, int w, int h) : a
     lv_obj_center(center);
     lv_obj_set_flex_flow(center, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(center, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    pct_ = ui::label(center, theme.normal(), theme.text(), "");
+    pct_ = ui::label(center, theme.medium(), theme.text(), "");
     sub_ = ui::label(center, theme.caption(), theme.text(), "");
 
     lv_obj_t* head = ui::container(root_);
@@ -78,44 +82,52 @@ SpoolHero::SpoolHero(App& app, lv_obj_t* parent, int x, int y, int w, int h) : a
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(head, 8, 0);
     line1_ = ui::label(head, theme.caption(), theme.muted(), "");
+    lv_obj_set_flex_grow(line1_, 1);
+    lv_obj_set_height(line1_, 18);
+    lv_label_set_long_mode(line1_, LV_LABEL_LONG_MODE_DOTS);
     tags_ = ui::container(head);
     lv_obj_set_size(tags_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(tags_, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(tags_, 6, 0);
 
-    title_ = ui::label(root_, theme.large(), theme.text(), "");
-    lv_obj_set_pos(title_, kTextX - 2, 30);
-    lv_obj_set_size(title_, kDividerX - kTextX - 10, 34);
+    title_ = ui::label(root_, theme.medium(), theme.text(), "");
+    lv_obj_set_pos(title_, kTextX - 1, 38);
+    lv_obj_set_size(title_, kDividerX - kTextX - 10, 22);
     lv_label_set_long_mode(title_, LV_LABEL_LONG_MODE_DOTS);
     line3_ = ui::label(root_, theme.small(), theme.muted(), "");
-    lv_obj_set_pos(line3_, kTextX, 72);
+    lv_obj_set_pos(line3_, kTextX, 67);
     lv_obj_set_size(line3_, kDividerX - kTextX - 10, 20);
     lv_label_set_long_mode(line3_, LV_LABEL_LONG_MODE_DOTS);
-    line4_ = ui::label(root_, theme.small(), theme.text(), "");
-    lv_obj_set_pos(line4_, kTextX, 96);
-    lv_obj_set_size(line4_, kDividerX - kTextX - 10, 20);
-    lv_label_set_long_mode(line4_, LV_LABEL_LONG_MODE_DOTS);
+    check_ = make_pill(root_, theme);
+    lv_obj_set_pos(check_, kTextX, 92);
 
-    lv_obj_t* divider = ui::container(root_);
-    lv_obj_set_pos(divider, kDividerX, 16);
-    lv_obj_set_size(divider, 1, h - 32);
-    lv_obj_set_style_bg_color(divider, theme.surface_alt(), 0);
-    lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
+    for (int divider_x : {kDividerX, kFilamentDividerX}) {
+        lv_obj_t* divider = ui::container(root_);
+        lv_obj_set_pos(divider, divider_x, 16);
+        lv_obj_set_size(divider, 1, h - 32);
+        lv_obj_set_style_bg_color(divider, theme.border(), 0);
+        lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
+    }
 
-    lv_obj_t* cap = ui::label(root_, theme.caption(), theme.muted(), "ON SCALE");
+    lv_obj_set_pos(ui::label(root_, theme.tiny(), theme.muted(), "ON SCALE"), kScaleX, 15);
+    gross_ = ui::label(root_, theme.normal(), theme.text());
+    lv_obj_set_pos(gross_, kScaleX - 1, 31);
+    lv_obj_set_pos(ui::label(root_, theme.tiny(), theme.muted(), "EMPTY SPOOL"), kScaleX, 71);
+    tare_ = ui::label(root_, theme.normal(), theme.text());
+    lv_obj_set_pos(tare_, kScaleX - 1, 87);
+
+    lv_obj_t* cap = ui::label(root_, theme.caption(), theme.info(), "FILAMENT");
     lv_obj_set_style_text_letter_space(cap, 1, 0);
-    lv_obj_set_pos(cap, kScaleX, 14);
+    lv_obj_set_pos(cap, kFilamentX, 26);
     lv_obj_t* reading = ui::container(root_);
-    lv_obj_set_pos(reading, kScaleX - 2, 30);
-    lv_obj_set_size(reading, w - kScaleX - 8, 58);
+    lv_obj_set_pos(reading, kFilamentX - 2, 38);
+    lv_obj_set_size(reading, w - kFilamentX - 8, 58);
     lv_obj_set_flex_flow(reading, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(reading, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_set_style_pad_column(reading, 6, 0);
-    weight_ = ui::label(reading, theme.huge(), theme.text(), "");
-    unit_ = ui::label(reading, theme.normal(), theme.muted(), "g");
+    filament_ = ui::label(reading, theme.huge(), theme.info());
+    unit_ = ui::label(reading, theme.normal(), theme.info(), "g");
     lv_obj_set_style_pad_bottom(unit_, 8, 0);
-    check_ = make_pill(root_, theme);
-    lv_obj_set_pos(check_, kScaleX, 92);
 
     lv_obj_t* hint = ui::label(root_, theme.small(), theme.muted(), LV_SYMBOL_KEYBOARD);
     lv_obj_align(hint, LV_ALIGN_TOP_RIGHT, -12, 8);
@@ -134,15 +146,14 @@ void SpoolHero::update(const State& state, bool online)
         const auto pct = spool_remaining_pct(*spool);
         ui::set_hidden(ring_, false);
         ui::set_ring(ring_, pct, mark);
-        lv_obj_set_style_text_font(pct_, theme.normal(), 0);
+        lv_obj_set_style_text_font(pct_, theme.medium(), 0);
         if (spool->remaining_g) {
             const auto [value, unit] = compact_weight(*spool->remaining_g);
-            ui::set_text(pct_, value);
-            ui::set_text(sub_, unit + " left");
+            ui::set_text(pct_, value + " " + unit);
         } else {
             ui::set_text(pct_, "?");
-            ui::set_text(sub_, "left");
         }
+        ui::set_text(sub_, "saved");
         lv_obj_set_style_text_color(pct_, mark, 0);
         lv_obj_set_style_text_color(sub_, mark, 0);
 
@@ -156,11 +167,8 @@ void SpoolHero::update(const State& state, bool online)
         std::vector<std::string> details;
         if (!spool->material.empty()) details.push_back(spool->material);
         if (!spool->location.empty()) details.push_back(spool->location);
+        if (pct) details.push_back(fmt_percent(*pct) + " left");
         ui::set_text(line3_, join(details, "  \xE2\x80\xA2  "));
-        std::string amounts = pct ? fmt_percent(*pct) + " left  \xE2\x80\xA2  " : std::string();
-        amounts += spool->spool_weight_g ? "tare " + fmt_grams(spool->spool_weight_g) : "tare unknown";
-        ui::set_text(line4_, amounts);
-        lv_obj_set_style_text_color(line4_, spool->low_stock ? theme.warn() : theme.text(), 0);
     } else {
         lv_obj_set_style_bg_grad(tile_, nullptr, 0);
         ui::set_hidden(ring_, true);
@@ -168,7 +176,6 @@ void SpoolHero::update(const State& state, bool online)
         lv_obj_set_style_text_color(pct_, theme.muted(), 0);
         lv_obj_set_style_text_color(sub_, theme.muted(), 0);
         lv_obj_set_style_text_letter_space(line1_, 1, 0);
-        lv_obj_set_style_text_color(line4_, theme.text(), 0);
         if (spool) {
             lv_obj_set_style_bg_color(tile_, theme.surface_alt(), 0);
             lv_obj_set_style_bg_opa(tile_, LV_OPA_COVER, 0);
@@ -177,7 +184,7 @@ void SpoolHero::update(const State& state, bool online)
             ui::set_text(sub_, "not found");
             ui::set_text(line1_, "SPOOL #" + std::to_string(spool->id));
             ui::set_text(title_, "Not found in Spoolman");
-            ui::set_text(line3_, "Check the ID, or scan the spool's QR code");
+            ui::set_text(line3_, "Check the ID or scan again");
         } else {
             lv_obj_set_style_bg_opa(tile_, LV_OPA_TRANSP, 0);
             lv_obj_set_style_border_width(tile_, 2, 0);
@@ -187,36 +194,25 @@ void SpoolHero::update(const State& state, bool online)
             ui::set_text(title_, "Scan a spool");
             ui::set_text(line3_, "or tap here to type its ID");
         }
-        ui::set_text(line4_, "");
     }
 
-    const ScaleState& scale = state.scale;
-    const bool present = online && scale.present && scale.grams;
-    const bool empty_scale = present && *scale.grams <= 0;
-    ui::set_text(weight_, present ? weight_text(*scale.grams) : "--");
-    lv_obj_set_style_text_color(weight_, present && !empty_scale ? theme.text() : theme.muted(), 0);
-    ui::set_hidden(unit_, !present);
+    const auto reading = scale_readout(state, online);
+    ui::set_text(gross_, fmt_grams(reading.gross_g, 1));
+    lv_obj_set_style_text_color(gross_, reading.gross_g.value_or(0) > 0 ? theme.text() : theme.muted(), 0);
+    const auto tare = reading.tare_g;
+    ui::set_text(tare_, fmt_grams(tare, tare && std::trunc(*tare) != *tare ? 1 : 0));
+    lv_obj_set_style_text_color(tare_, tare ? theme.text() : theme.muted(), 0);
+    ui::set_text(filament_, reading.filament_g ? weight_text(*reading.filament_g) : "--");
+    lv_obj_set_style_text_color(filament_, reading.filament_g ? theme.info() : theme.muted(), 0);
+    ui::set_hidden(unit_, !reading.filament_g);
 
-    std::string check;
-    lv_color_t check_color = theme.muted();
-    if (!online || !scale.present) {
-        check = "Scale off";
-    } else if (spool && spool->found && scale.check == "ok" && scale.stable) {
-        check = LV_SYMBOL_OK " Matches Spoolman";
-        check_color = theme.ok();
-    } else if (spool && spool->found && scale.check == "warn" && scale.delta_g) {
-        check = LV_SYMBOL_WARNING " Off by " + fmt_delta(*scale.delta_g);
-        check_color = theme.warn();
-    } else if (spool && spool->found && scale.check == "tare_unknown" && scale.stable) {
-        check = "Tare unknown";
-    } else if (empty_scale) {
-        check = "Scale empty";
+    if (reading.level == ScaleReadout::Level::Ok) {
+        set_pill(check_, LV_SYMBOL_OK " " + reading.status, theme.ok());
+    } else if (reading.level == ScaleReadout::Level::Warn) {
+        set_pill(check_, LV_SYMBOL_WARNING " " + reading.status, theme.warn());
     } else {
-        check = scale_status_label(scale.status);
-        if (scale.status == "stable") check_color = theme.ok();
-        else if (scale.status != "motion") check_color = theme.warn();
+        set_pill(check_, reading.status, theme.muted());
     }
-    set_pill(check_, check, check_color);
 }
 
 }  // namespace station

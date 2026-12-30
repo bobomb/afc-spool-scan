@@ -252,10 +252,10 @@ screen.
 
 ```
 ┌────┬─────────────────────────────────────────────────────────┐
-│ ⌂  │ ┌──────┐ #93 · Polymaker                │ ON SCALE   ⌨ │
-│Stat│ │ 701  │ Panchroma Silk Rainbow         │ 841.0 g      │
-│ 🖶 │ │g left│ PLA · Dry box B                │ ✓ Matches    │
-│Prnt│ └──────┘ 70% left · tare 140 g          │   Spoolman   │
+│ ⌂  │ ┌──────┐ #93 · Polymaker         │ ON SCALE │ FILAMENT ⌨│
+│Stat│ │701 g │ Panchroma Silk Rainbow  │ 824.0 g  │           │
+│ 🖶  │ │saved │ PLA · Box B · 70% left  │ EMPTY    │ 684.0 g   │
+│Prnt│ └──────┘ ✓ 17 g below saved      │ 140 g    │           │
 │ ☰  │ ┌ Kilo  Complete        ┐ ┌ Yankee  Printing 42%     ┐ │
 │Log │ │ [888g][612g][74g][ – ]│ │ [950g][321g][ ? ][45g]   │ │
 │    │ │  PLA  PLA PETG Empty  │ │  PLA PETG Untag ABS      │ │
@@ -268,15 +268,22 @@ screen.
 - **Top box (selected spool + scale).** A rounded tile filled with the
   filament colour (a diagonal gradient through every colour of a
   multi-colour spool) carries a ring of remaining filament (% of the
-  spool's initial weight) with the grams left inside ("701 g left").
-  Next to it: spool #, vendor, name, material, location, the share left
-  ("70% left") and tare; on the right the scale
-  weight and the Spoolman check ("Matches Spoolman", "Off by +349 g",
-  "Scale empty", "Scale off"). Tapping the box opens the keypad; tapping
-  the selected spool's tile opens its spool card (below, 2026-12-28).
+  spool's initial weight) with the amount saved in Spoolman inside
+  ("701 g saved"). Next to it: spool #, vendor, name, material, location,
+  the share left and the comparison with the saved weight. Tapping the box
+  opens the keypad; tapping the selected spool's tile opens its spool card
+  (below, 2026-12-28).
   With no spool selected the box shows a dashed "Type ID" tile,
   "Scan a spool / or tap here to type its ID"; an unknown ID shows "Not
   found in Spoolman".
+- **Filament first (user, option C, 2026-12-30).** The largest number, in
+  blue, is **Filament**: the stable scale reading less the empty spool weight.
+  **On scale** and **Empty spool** are stacked beside it. The comparison
+  shows the difference (e.g. "17 g below saved") in green within tolerance
+  or amber outside it. While the scale settles, the gross reading stays
+  visible. Filament shows `--` without a stable reading, a selected spool
+  or a known tare, or if the reading is below the tare. A measured empty
+  spool at exactly its tare shows `0.0 g`. This does not change what is saved.
 - **Printer cards.** One card per printer: status, lanes and the pending
   next spool at the bottom. Load always goes to every printer (§4.2 #1), so
   there is no target selection; tapping a lane tile opens the spool popover
@@ -646,3 +653,4 @@ Detailed tasks: dev plan §8.
 | 2026-11-26 | User, changes §5.1 (action bar): Weigh, Load and Weigh + Load become a selector of what the next scan does, Weigh + Load by default, reset to the default when the station sleeps. Not the user's words (chosen so typed IDs keep working): More gets "<picked action> now" for the selected spool. |
 | 2026-11-27 | User (web view on a desktop "looks bad"): the H3C's nine slots in a single row; hovering a spool shows its Spoolman details with a link to it in Spoolman (§3.4). Chosen with it, not the user's words: every printer's lanes become tiles like the H3C's, the Vorons side by side above the H3C. |
 | 2026-12-28 | User (from mockups A–D): tapping a station tile opens popover A, whose More… opens card B (§5.1). User: B gets Spoolman operations, weighing the full spool to find the empty spool weight (most spools are 1 kg) and archiving a spool (§4.2 #12–14). Chosen with it, not the user's words: Weigh full spool resets used to 0, sets the filament's default only when it has none and asks again when used > 0 or the result is outside 40–500 g; archive asks first; both are undoable; the card is also opened from the top box's tile and More → Spool details…; its QR code links to `SPOOLMAN_WEB_URL`, else the station's LAN address; up to ten facts; price left out. |
+| 2026-12-30 | User chose C, **Filament first** (§5.1): show calculated filament weight prominently alongside the scale reading and empty spool weight. The ring identifies the amount saved in Spoolman. |
